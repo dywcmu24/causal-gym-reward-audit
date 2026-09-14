@@ -8,6 +8,7 @@ authors = [
 requires-python = ">=3.12"
 dependencies = [
     "causal-analysis-v1",
+    "causal-gym>=0.1.2",
     "inspect-ai>=0.3.263",
     "numpy>=2.5.3",
     "pandas>=3.0.5",
@@ -29,6 +30,9 @@ dev = [
     "pytest>=9.1.1",
     "ruff>=0.16.7",
 ]
+
+[[tool.uv.index]]
+url = "https://hub.primeintellect.ai/ulcompute/simple/"
 
 [tool.uv.workspace]
 members = [

@@ -341,6 +341,7 @@ version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "causal-analysis-v1" },
+    { name = "causal-gym" },
     { name = "inspect-ai" },
     { name = "numpy" },
     { name = "pandas" },
@@ -359,6 +360,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "causal-analysis-v1", editable = "environments/causal_analysis_v1" },
+    { name = "causal-gym", specifier = ">=0.1.2" },
     { name = "inspect-ai", specifier = ">=0.3.263" },
     { name = "numpy", specifier = ">=2.5.3" },
     { name = "pandas", specifier = ">=3.0.5" },
@@ -372,6 +374,19 @@ requires-dist = [
 dev = [
     { name = "pytest", specifier = ">=9.1.1" },
     { name = "ruff", specifier = ">=0.16.7" },
+]
+
+[[package]]
+name = "causal-gym"
+version = "0.1.2"
+source = { registry = "https://hub.primeintellect.ai/ulcompute/simple/" }
+dependencies = [
+    { name = "numpy" },
+    { name = "pandas" },
+    { name = "verifiers" },
+]
+wheels = [
+    { url = "https://hub.primeintellect.ai/ulcompute/causal-gym/@a4ec1e41/causal_gym-0.1.2-py3-none-any.whl", hash = "sha256:29222a847f20e3dcdc2d168d5fbe977b4de26d358b334819197ca2fd60418f89" },
 ]
 
 [[package]]
