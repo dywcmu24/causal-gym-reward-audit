@@ -1,0 +1,30 @@
+[project]
+name = "causal-env"
+version = "0.1.0"
+description = "Add your description here"
+authors = [
+    { name = "Danyang Wang", email = "134428732+dywcmu24@users.noreply.github.com" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "inspect-ai>=0.3.263",
+    "numpy>=2.5.3",
+    "pandas>=3.0.5",
+    "pydantic>=2.13.5",
+    "scipy>=1.18.1",
+    "statsmodels>=0.15.0",
+    "verifiers>=0.3.1",
+]
+
+[project.scripts]
+causal-env = "causal_env:main"
+
+[build-system]
+requires = ["uv_build>=0.12.13,<0.13.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.1.1",
+    "ruff>=0.16.7",
+]
