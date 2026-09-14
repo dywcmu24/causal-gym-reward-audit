@@ -13,6 +13,12 @@ resolution-markers = [
     "python_full_version < '3.13' and sys_platform != 'emscripten' and sys_platform != 'win32'",
 ]
 
+[manifest]
+members = [
+    "causal-analysis-v1",
+    "causal-env",
+]
+
 [[package]]
 name = "agent-client-protocol"
 version = "0.12.1"
@@ -319,10 +325,22 @@ wheels = [
 ]
 
 [[package]]
+name = "causal-analysis-v1"
+version = "0.1.0"
+source = { editable = "environments/causal_analysis_v1" }
+dependencies = [
+    { name = "verifiers" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "verifiers" }]
+
+[[package]]
 name = "causal-env"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
+    { name = "causal-analysis-v1" },
     { name = "inspect-ai" },
     { name = "numpy" },
     { name = "pandas" },
@@ -340,6 +358,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "causal-analysis-v1", editable = "environments/causal_analysis_v1" },
     { name = "inspect-ai", specifier = ">=0.3.263" },
     { name = "numpy", specifier = ">=2.5.3" },
     { name = "pandas", specifier = ">=3.0.5" },
