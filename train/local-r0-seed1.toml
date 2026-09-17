@@ -1,0 +1,43 @@
+# prime-rl on a rented box (2 GPUs: 1 train + 1 inference), arm R0 seed 1.
+# Sandboxes run on Prime ("prime" runtime) so the box needs NO docker-in-docker.
+# Launch:  CAUSAL_GYM_KEY=... uv run rl @ train/local-r0-seed1.toml --run.name r0-s1
+# Single-GPU variant: see train/README.md (colocated inference).
+
+max_steps = 200
+seq_len = 8192
+
+[deployment]
+num_train_gpus = 1
+num_infer_gpus = 1
+
+[model]
+name = "Qwen/Qwen3.5-4B"
+
+[trainer.model.lora]
+rank = 32
+alpha = 64
+
+[trainer.optim]
+lr = 1e-5
+
+[orchestrator]
+batch_size = 64
+group_size = 8
+seed = 1
+
+[orchestrator.train.sampling]
+max_completion_tokens = 4096
+
+[[orchestrator.train.source]]
+name = "causal-gym-arms-r0"
+env.taskset.id = "causal_gym_arms"
+env.taskset.split = "train"
+env.taskset.difficulties = ["easy", "medium"]
+env.taskset.task.arm = "r0"
+env.agent.harness.id = "bash"
+env.agent.runtime.type = "prime"
+
+[ckpt]
+interval = 50
+
+[inference]

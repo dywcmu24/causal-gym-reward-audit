@@ -9,6 +9,7 @@ requires-python = ">=3.12"
 dependencies = [
     "causal-analysis-v1",
     "causal-gym>=0.1.2",
+    "causal-gym-arms",
     "inspect-ai>=0.3.263",
     "numpy>=2.5.3",
     "pandas>=3.0.5",
@@ -37,7 +38,9 @@ url = "https://hub.primeintellect.ai/ulcompute/simple/"
 [tool.uv.workspace]
 members = [
     "environments/causal_analysis_v1",
+    "environments/causal_gym_arms",
 ]
 
 [tool.uv.sources]
 causal-analysis-v1 = { workspace = true, editable = true }
+causal-gym-arms = { workspace = true, editable = true }
