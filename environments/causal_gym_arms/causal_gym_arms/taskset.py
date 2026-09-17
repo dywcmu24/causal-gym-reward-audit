@@ -104,10 +104,17 @@ def family_reward_arm(
 class ArmsTaskConfig(CausalTaskConfig):
     arm: Arm = "r0"
     """Which reward the trainer optimises. The other arm is still logged as a metric."""
+    max_turns: int = 20
+    """Stop the episode after this many turns (upstream causal-gym allows 40). Shorter
+    episodes keep sandbox time and cost down; unsubmitted episodes score 0 as before."""
 
 
 class ArmsTask(CausalTask):
     config: ArmsTaskConfig
+
+    @vf.stop
+    async def submitted_or_limit(self, trace: vf.Trace) -> bool:  # overrides upstream's 40-turn cap
+        return trace.state.answer is not None or trace.num_turns >= self.config.max_turns
 
     def _scored(self, trace: vf.Trace, arm: Arm) -> float:
         answer = trace.state.answer
