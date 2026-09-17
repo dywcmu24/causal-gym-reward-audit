@@ -45,6 +45,13 @@ from causal_gym.scoring import (
 from causal_gym.servers.tool import CausalGymState, CausalGymToolset
 
 EVAL_MANIFEST = Path(__file__).with_name("eval_v1.jsonl")
+
+def _compat_kwargs(model, **kwargs):
+    """Keep only the fields this verifiers build knows (hosted images may ship an older
+    v1 API whose TaskTimeout/TaskResources lack some fields; extras are forbidden there)."""
+    fields = getattr(model, "model_fields", {}) or {}
+    return {k: v for k, v in kwargs.items() if k in fields}
+
 N_ROWS_BY_DIFFICULTY = {"easy": 5000, "medium": 2000, "hard": 800}
 TRAIN_N_ROWS_JITTER = 0.5
 EVAL_MANIFEST_N_ROWS_JITTER = 0.1
@@ -388,8 +395,8 @@ class CausalGymTaskset(vf.Taskset[CausalTask, CausalGymConfig]):
                 image=self.config.image,
                 workdir="/workspace",
                 network_allow=[],
-                timeout=vf.TaskTimeout(agent=600, scoring=60),
-                resources=vf.TaskResources(cpu=2, memory=4),
+                timeout=vf.TaskTimeout(**_compat_kwargs(vf.TaskTimeout, agent=600, rollout=600, scoring=60)),
+                resources=vf.TaskResources(**_compat_kwargs(vf.TaskResources, cpu=2, memory=4)),
                 task_id=task_id,
                 family=family,
                 n_rows=n_rows,

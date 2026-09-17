@@ -1,0 +1,18 @@
+# Smoke: 32 train tasks, no eval, 3 steps. If even this hangs at "Loading training environments",
+# task materialisation is NOT the cause.
+name = "causal-gym-arms-smoke-32"
+model = "Qwen/Qwen3.5-4B"
+loss = "rl"
+max_steps = 3
+batch_size = 8
+rollouts_per_example = 4
+max_inflight_rollouts = 16
+
+[sampling]
+max_tokens = 4096
+enable_thinking = false
+
+[[env]]
+name = "causal-gym-arms-smoke"
+taskset = { id = "darcyw/causal-gym-arms", split = "train", difficulties = ["easy"], max_tasks = 32, task = { arm = "r0" } }
+harness = { id = "bash", runtime = { type = "prime" } }

@@ -1,0 +1,18 @@
+# Bisect: same env, but runtime=subprocess (agent runs on the env-server pod, no Prime sandbox, no tunnel).
+# If THIS reaches "ready"/"Step 1" while runtime=prime hangs, the culprit is the Prime sandbox runtime / tunnel.
+name = "causal-gym-arms-smoke-subprocess"
+model = "Qwen/Qwen3.5-4B"
+loss = "rl"
+max_steps = 2
+batch_size = 8
+rollouts_per_example = 4
+max_inflight_rollouts = 8
+
+[sampling]
+max_tokens = 4096
+enable_thinking = false
+
+[[env]]
+name = "causal-gym-arms-smoke-sp"
+taskset = { id = "darcyw/causal-gym-arms", split = "train", difficulties = ["easy"], max_tasks = 16, task = { arm = "r0" } }
+harness = { id = "bash", runtime = { type = "subprocess" } }
