@@ -2,18 +2,15 @@
 # Launch:  cd ~/evals-sprint/causal-env && prime train train/hosted-r0-seed1.toml -e CAUSAL_GYM_KEY
 # (CAUSAL_GYM_KEY must be exported in your shell first; see train/README.md)
 #
-# Prerequisites (one-time):
-#   1. prime login
-#   2. prime env push  (from environments/causal_gym_arms) -> gives <you>/causal-gym-arms
-#   3. replace <you> below with your Prime namespace
 
 name = "causal-gym-arms-r0-s1"
 model = "Qwen/Qwen3.5-4B"
 loss = "rl"
-max_steps = 200
+max_steps = 60             # 第一次跑先 60 步看曲线；正式 200
 
-batch_size = 64            # tasks per step (hosted docs: >=64 to amortise overhead)
+batch_size = 16            # 每步 16 题 × 8 rollouts = 128 个 2 分钟的沙箱 episode；正式跑再加大
 rollouts_per_example = 8   # GRPO group size; SPEC §3
+max_inflight_rollouts = 64 # 同时在跑的沙箱上限
 # learning_rate = 1e-5
 
 [sampling]
@@ -23,19 +20,19 @@ enable_thinking = false
 
 [[env]]
 name = "causal-gym-arms-r0"
-taskset = { id = "<you>/causal-gym-arms", split = "train", difficulties = ["easy", "medium"], task = { arm = "r0" } }
+taskset = { id = "darcyw/causal-gym-arms", split = "train", difficulties = ["easy", "medium"], task = { arm = "r0" } }
 harness = { id = "bash", runtime = { type = "prime" } }
 
 # Held-out evaluation during training on the frozen public split (all tiers incl. hard).
 [eval]
-interval = 50
-num_examples = 45
+interval = 20
+num_examples = 18          # 每族每档 2 题；正式跑用 45
 rollouts_per_example = 2
 skip_first_step = false
 
 [[eval.env]]
 name = "causal-gym-arms-eval-v1"
-taskset = { id = "<you>/causal-gym-arms", split = "eval-v1", task = { arm = "r0" } }
+taskset = { id = "darcyw/causal-gym-arms", split = "eval-v1", task = { arm = "r0" } }
 harness = { id = "bash", runtime = { type = "prime" } }
 
 [[pre_batch_filters]]
@@ -43,9 +40,9 @@ type = "zero_advantage"   # drop all-pass / all-fail groups (no gradient) — SP
 enforce = true
 
 [checkpoints]
-interval = 50
+interval = 20
 keep_cloud = 4
 
 [adapters]
-interval = 50
+interval = 20
 keep_last = 4

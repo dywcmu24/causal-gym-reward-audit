@@ -1,0 +1,32 @@
+{
+  "n": 500,
+  "failures": [],
+  "balance": {
+    "family": {
+      "ate": 167,
+      "adjustment": 167,
+      "null_detect": 166
+    },
+    "difficulty": {
+      "easy": 168,
+      "medium": 167,
+      "hard": 165
+    },
+    "family_difficulty": {
+      "ate/easy": 56,
+      "ate/medium": 56,
+      "ate/hard": 55,
+      "adjustment/easy": 56,
+      "adjustment/medium": 56,
+      "adjustment/hard": 55,
+      "null_detect/easy": 56,
+      "null_detect/medium": 55,
+      "null_detect/hard": 55
+    }
+  },
+  "null_fractions": {
+    "ate": 0.0658682634730539,
+    "adjustment": 0.12574850299401197,
+    "null_detect": 0.3493975903614458
+  }
+}

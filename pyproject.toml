@@ -8,7 +8,6 @@ authors = [
 requires-python = ">=3.12"
 dependencies = [
     "causal-analysis-v1",
-    "causal-gym>=0.1.2",
     "causal-gym-arms",
     "inspect-ai>=0.3.263",
     "numpy>=2.5.3",

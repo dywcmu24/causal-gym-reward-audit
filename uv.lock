@@ -3,10 +3,10 @@ revision = 3
 requires-python = ">=3.12, <3.14"
 resolution-markers = [
     "python_full_version >= '3.13' and sys_platform == 'win32'",
-    "python_full_version < '3.13' and sys_platform == 'win32'",
     "python_full_version >= '3.13' and sys_platform == 'emscripten'",
-    "python_full_version < '3.13' and sys_platform == 'emscripten'",
     "python_full_version >= '3.13' and sys_platform != 'emscripten' and sys_platform != 'win32'",
+    "python_full_version < '3.13' and sys_platform == 'win32'",
+    "python_full_version < '3.13' and sys_platform == 'emscripten'",
     "python_full_version < '3.13' and sys_platform != 'emscripten' and sys_platform != 'win32'",
 ]
 
@@ -298,7 +298,6 @@ version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "causal-analysis-v1" },
-    { name = "causal-gym" },
     { name = "causal-gym-arms" },
     { name = "inspect-ai" },
     { name = "numpy" },
@@ -318,7 +317,6 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "causal-analysis-v1", editable = "environments/causal_analysis_v1" },
-    { name = "causal-gym", specifier = ">=0.1.2" },
     { name = "causal-gym-arms", editable = "environments/causal_gym_arms" },
     { name = "inspect-ai", specifier = ">=0.3.263" },
     { name = "numpy", specifier = ">=2.5.3" },
@@ -336,34 +334,23 @@ dev = [
 ]
 
 [[package]]
-name = "causal-gym"
-version = "0.1.2"
-source = { registry = "https://hub.primeintellect.ai/ulcompute/simple/" }
-dependencies = [
-    { name = "numpy" },
-    { name = "pandas" },
-    { name = "verifiers" },
-]
-wheels = [
-    { url = "https://hub.primeintellect.ai/ulcompute/causal-gym/@a4ec1e41/causal_gym-0.1.2-py3-none-any.whl", hash = "sha256:29222a847f20e3dcdc2d168d5fbe977b4de26d358b334819197ca2fd60418f89" },
-]
-
-[[package]]
 name = "causal-gym-arms"
-version = "0.1.0"
+version = "0.1.1"
 source = { editable = "environments/causal_gym_arms" }
 dependencies = [
-    { name = "causal-gym" },
     { name = "numpy" },
     { name = "pandas" },
+    { name = "pydantic" },
+    { name = "scipy" },
     { name = "verifiers" },
 ]
 
 [package.metadata]
 requires-dist = [
-    { name = "causal-gym", specifier = ">=0.1.2" },
     { name = "numpy" },
     { name = "pandas" },
+    { name = "pydantic" },
+    { name = "scipy" },
     { name = "verifiers", specifier = ">=0.3.1" },
 ]
 
