@@ -175,6 +175,9 @@ class ArmsConfig(CausalGymConfig):
     task: ArmsTaskConfig = ArmsTaskConfig()
     difficulties: list[str] = Field(default_factory=lambda: ["easy", "medium"])
     """Difficulty tiers the *train* stream may emit; hard is held out by default."""
+    max_tasks: int | None = 2000
+    """Bound the *train* stream to this many tasks (None = infinite). A finite stream
+    cannot hang a loader that materialises the whole taskset; 2000 >> 60 steps x 16."""
 
 
 class CausalGymArmsTaskset(CausalGymTaskset, vf.Taskset[ArmsTask, ArmsConfig]):  # re-parameterise generics so the CLI narrows to ArmsConfig
@@ -191,11 +194,20 @@ class CausalGymArmsTaskset(CausalGymTaskset, vf.Taskset[ArmsTask, ArmsConfig]): 
         base = super()._task(idx, task_id, family, n_rows, difficulty, env_key)
         return ArmsTask(base.data, self.config.task)
 
+    @property
+    def INFINITE(self) -> bool:  # type: ignore[override]
+        return getattr(self, "_infinite_override", self.config.split == "train" and self.config.max_tasks is None)
+
+    @INFINITE.setter
+    def INFINITE(self, value: bool) -> None:
+        self._infinite_override = value
+
     def load(self) -> Iterator[ArmsTask]:  # type: ignore[override]
         if self.config.split == "eval-v1":
             yield from super().load()  # frozen manifest, all tiers
             return
         allowed = set(self.config.difficulties)
+        emitted = 0
         env_key = default_env_key(self.config.task.env_key)
         import itertools
 
@@ -213,6 +225,9 @@ class CausalGymArmsTaskset(CausalGymTaskset, vf.Taskset[ArmsTask, ArmsConfig]): 
                 yield self._task(idx, task_id, family, n_rows, difficulty, env_key)
             except RuntimeError:
                 continue
+            emitted += 1
+            if self.config.max_tasks is not None and emitted >= self.config.max_tasks:
+                return
 
 
 __all__ = ["CausalGymArmsTaskset", "ArmsTask", "ArmsConfig", "ArmsTaskConfig"]
