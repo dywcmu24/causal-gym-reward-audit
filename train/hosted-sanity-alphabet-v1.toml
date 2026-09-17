@@ -1,0 +1,17 @@
+# Sanity check 2: official v1-shaped taskset (alphabet-sort-v1), no sandbox. 3 steps.
+# Launch: prime train train/hosted-sanity-alphabet-v1.toml
+name = "sanity-alphabet-v1"
+model = "Qwen/Qwen3.5-4B"
+loss = "rl"
+max_steps = 3
+batch_size = 16
+rollouts_per_example = 4
+
+[sampling]
+max_tokens = 768
+enable_thinking = false
+
+[[env]]
+name = "alphabet-sort"
+taskset = { id = "alphabet-sort-v1", min_turns = 3, max_turns = 5, power_per_turn = false }
+harness = { id = "default", runtime = { type = "subprocess" } }

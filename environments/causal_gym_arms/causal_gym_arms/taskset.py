@@ -23,6 +23,7 @@ Usage:
 
 from __future__ import annotations
 
+import itertools
 from collections.abc import Iterator
 from typing import Literal
 
@@ -175,9 +176,11 @@ class ArmsConfig(CausalGymConfig):
     task: ArmsTaskConfig = ArmsTaskConfig()
     difficulties: list[str] = Field(default_factory=lambda: ["easy", "medium"])
     """Difficulty tiers the *train* stream may emit; hard is held out by default."""
-    max_tasks: int | None = 2000
-    """Bound the *train* stream to this many tasks (None = infinite). A finite stream
-    cannot hang a loader that materialises the whole taskset; 2000 >> 60 steps x 16."""
+    max_tasks: int | None = 320
+    """Bound the taskset to this many tasks (None = unbounded). The hosted loader
+    materialises every task at startup to count them, and each causal-gym task costs an
+    SCM draw + solvability check, so keep this small: 320 train tasks = 20 steps of 16
+    per epoch. For eval-v1 this takes the first N manifest rows (balanced by construction)."""
 
 
 class CausalGymArmsTaskset(CausalGymTaskset, vf.Taskset[ArmsTask, ArmsConfig]):  # re-parameterise generics so the CLI narrows to ArmsConfig
@@ -204,12 +207,12 @@ class CausalGymArmsTaskset(CausalGymTaskset, vf.Taskset[ArmsTask, ArmsConfig]): 
 
     def load(self) -> Iterator[ArmsTask]:  # type: ignore[override]
         if self.config.split == "eval-v1":
-            yield from super().load()  # frozen manifest, all tiers
+            gen = super().load()  # frozen manifest, all tiers
+            yield from (gen if self.config.max_tasks is None else itertools.islice(gen, self.config.max_tasks))
             return
         allowed = set(self.config.difficulties)
         emitted = 0
         env_key = default_env_key(self.config.task.env_key)
-        import itertools
 
         for idx in itertools.count():
             family = self.config.families[idx % len(self.config.families)]
