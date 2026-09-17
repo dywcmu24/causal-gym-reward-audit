@@ -387,21 +387,23 @@ class CausalGymTaskset(vf.Taskset[CausalTask, CausalGymConfig]):
         prompt = build_prompt(
             family, template, rename_map, n_rows, columns, prompt_seed
         )
+        data_kwargs = dict(
+            idx=idx,
+            name=task_id,
+            prompt=prompt,
+            image=self.config.image,
+            workdir="/workspace",
+            network_allow=[],
+            timeout=vf.TaskTimeout(**_compat_kwargs(vf.TaskTimeout, agent=600, rollout=600, scoring=60)),
+            resources=vf.TaskResources(**_compat_kwargs(vf.TaskResources, cpu=2, memory=4)),
+            task_id=task_id,
+            family=family,
+            n_rows=n_rows,
+            difficulty=difficulty,
+        )
         return CausalTask(
-            CausalTaskData(
-                idx=idx,
-                name=task_id,
-                prompt=prompt,
-                image=self.config.image,
-                workdir="/workspace",
-                network_allow=[],
-                timeout=vf.TaskTimeout(**_compat_kwargs(vf.TaskTimeout, agent=600, rollout=600, scoring=60)),
-                resources=vf.TaskResources(**_compat_kwargs(vf.TaskResources, cpu=2, memory=4)),
-                task_id=task_id,
-                family=family,
-                n_rows=n_rows,
-                difficulty=difficulty,
-            ),
+            # Older verifiers builds forbid unknown TaskData fields (e.g. network_allow); drop them.
+            CausalTaskData(**_compat_kwargs(CausalTaskData, **data_kwargs)),
             self.config.task,
         )
 
