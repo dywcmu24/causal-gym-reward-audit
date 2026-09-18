@@ -150,16 +150,20 @@ class ArmsTask(CausalTask):
                 trailing.append(msg)
             else:
                 break
+        marker = "[... output truncated:"
         for msg in trailing:
-            if isinstance(msg, vf.ToolMessage) and isinstance(msg.content, str) and len(msg.content) > cap:
-                head, tail = cap * 2 // 3, cap // 3
-                msg.content = (
-                    msg.content[:head]
-                    + f"\n\n[... output truncated: {len(msg.content) - cap} characters omitted; "
-                    "do not print whole files, use head/summary statistics ...]\n\n"
-                    + msg.content[-tail:]
-                )
-                changed = True
+            if not (isinstance(msg, vf.ToolMessage) and isinstance(msg.content, str)):
+                continue
+            if len(msg.content) <= cap or marker in msg.content:  # idempotent: never re-cap
+                continue
+            head, tail = cap // 2, cap // 4  # head + tail + notice stays well under cap
+            msg.content = (
+                msg.content[:head]
+                + f"\n\n{marker} {len(msg.content) - head - tail} characters omitted; "
+                "do not print whole files, use head/summary statistics ...]\n\n"
+                + msg.content[-tail:]
+            )
+            changed = True
         return request if changed else None
 
     @vf.intercept
