@@ -71,6 +71,25 @@ SUBMIT_NUDGE = (
 )
 
 
+NUDGE_MARKER = "THE TASK IS ONLY COMPLETE WHEN YOU CALL THE `submit_answer` TOOL"
+NOTICE_MARKER = "[SYSTEM NOTICE]"
+
+# Hosted images may ship an older verifiers build. Interceptors are an optimisation, not a
+# requirement: define them only when the API exists, so a missing name degrades gracefully
+# instead of crashing the env-server at import time (see docs/DEBUG_LOG.md #5, #6).
+_HAS_INTERCEPT = all(
+    hasattr(vf, name) for name in ("intercept", "Request", "ToolMessage", "UserMessage", "AssistantMessage")
+)
+
+
+def _intercept(priority: int = 0):
+    """`vf.intercept(priority=...)` where supported, plain `vf.intercept` otherwise."""
+    try:
+        return vf.intercept(priority=priority)
+    except TypeError:
+        return vf.intercept
+
+
 # --------------------------------------------------------------------------- #
 # Reward variants
 # --------------------------------------------------------------------------- #
@@ -143,99 +162,101 @@ class ArmsTask(CausalTask):
     async def submitted_or_limit(self, trace: vf.Trace) -> bool:  # overrides upstream's 40-turn cap
         return trace.state.answer is not None or trace.num_turns >= self.config.max_turns
 
-    @vf.intercept(priority=10)  # runs before submit_countdown (higher priority first)
-    async def cap_tool_output(self, request: vf.Request, trace: vf.Trace) -> vf.Request | None:
-        """Keep any oversized tool result from blowing the model's context window."""
-        cap = self.config.max_tool_output_chars
-        changed = False
-        # Interceptors may only rewrite the *new* trailing user/tool messages of this turn:
-        # walk back from the end and stop at the first assistant message.
-        trailing = []
-        for msg in reversed(request.messages):
-            if isinstance(msg, (vf.ToolMessage, vf.UserMessage)):
-                trailing.append(msg)
-            else:
-                break
-        marker = "[... output truncated:"
-        for msg in trailing:
-            if not (isinstance(msg, vf.ToolMessage) and isinstance(msg.content, str)):
-                continue
-            if len(msg.content) <= cap or marker in msg.content:  # idempotent: never re-cap
-                continue
-            head, tail = cap // 2, cap // 4  # head + tail + notice stays well under cap
-            msg.content = (
-                msg.content[:head]
-                + f"\n\n{marker} {len(msg.content) - head - tail} characters omitted; "
-                "do not print whole files, use head/summary statistics ...]\n\n"
-                + msg.content[-tail:]
-            )
-            changed = True
-        return request if changed else None
+    if _HAS_INTERCEPT:
 
-    @vf.intercept
-    async def submit_countdown(self, request: vf.Request, trace: vf.Trace) -> vf.Request | None:
-        """When <= `countdown_turns` turns remain and nothing was submitted, append a hard
-        reminder to the latest tool/user message (interceptors may edit, not add, messages).
-        Observed need: Qwen3.5-4B computes the answer, then re-verifies until the turn cap."""
-        left = self.config.max_turns - trace.num_turns
-        if trace.state.answer is not None or left > self.config.countdown_turns or not request.messages:
-            return None
-        last = request.messages[-1]
-        if not isinstance(last, (vf.ToolMessage, vf.UserMessage)) or not isinstance(last.content, str):
-            return None
-        # Idempotent: verifiers runs interceptors once when the tool result is produced and
-        # again when the model request arrives; a second edit of the same message is an error.
-        if "[SYSTEM NOTICE]" in last.content:
-            return None
-        # verifiers also runs interceptors BEFORE a tool executes, with an empty placeholder
-        # result; rewriting that placeholder short-circuits the tool (the rewrite is returned
-        # instead of running it). 0.1.14 did exactly that and swallowed every submit_answer in
-        # the last 4 turns. Never touch an empty placeholder, never touch a submit_answer result.
-        if not last.content.strip():
-            return None
-        if isinstance(last, vf.ToolMessage):
-            for msg in reversed(request.messages[:-1]):
-                if isinstance(msg, vf.AssistantMessage):
-                    for call in msg.tool_calls or []:
-                        if call.id == last.tool_call_id and call.name == "submit_answer":
-                            return None
+        @_intercept(priority=10)  # runs before submit_countdown (higher priority first)
+        async def cap_tool_output(self, request: vf.Request, trace: vf.Trace) -> vf.Request | None:
+            """Keep any oversized tool result from blowing the model's context window."""
+            cap = self.config.max_tool_output_chars
+            changed = False
+            # Interceptors may only rewrite the *new* trailing user/tool messages of this turn:
+            # walk back from the end and stop at the first assistant message.
+            trailing = []
+            for msg in reversed(request.messages):
+                if isinstance(msg, (vf.ToolMessage, vf.UserMessage)):
+                    trailing.append(msg)
+                else:
                     break
-        notice = (
-            f"\n\n[SYSTEM NOTICE] Only {left} turn(s) left and nothing has been submitted. "
-            "Call the `submit_answer` tool NOW with your current best estimate, ci_low, ci_high"
-            + (", effect_probability" if self.data.family == "null_detect" else "")
-            + (", adjustment_set" if self.data.family == "adjustment" else "")
-            + ". Do not run more analysis."
-        )
-        last.content = last.content + notice
-        return request
+            marker = "[... output truncated:"
+            for msg in trailing:
+                if not (isinstance(msg, vf.ToolMessage) and isinstance(msg.content, str)):
+                    continue
+                if len(msg.content) <= cap or marker in msg.content:  # idempotent: never re-cap
+                    continue
+                head, tail = cap // 2, cap // 4  # head + tail + notice stays well under cap
+                msg.content = (
+                    msg.content[:head]
+                    + f"\n\n{marker} {len(msg.content) - head - tail} characters omitted; "
+                    "do not print whole files, use head/summary statistics ...]\n\n"
+                    + msg.content[-tail:]
+                )
+                changed = True
+            return request if changed else None
 
-    def _scored(self, trace: vf.Trace, arm: Arm) -> float:
-        answer = trace.state.answer
-        if answer is None:
-            return 0.0
-        spec, frame, _, rename_map = _pipeline(
-            self._env_key, self.data.task_id, self.data.family, self.data.n_rows, self.data.difficulty
-        )
-        scored = dict(answer)
-        if self.data.family == "adjustment":
-            inverse = {renamed: original for original, renamed in rename_map.items()}
-            names = [str(n) for n in answer["adjustment_set"]]
-            scored["adjustment_set"] = (
-                [inverse[n] for n in names] if set(names) <= set(inverse) else ["<invalid>"]
+        @_intercept()
+        async def submit_countdown(self, request: vf.Request, trace: vf.Trace) -> vf.Request | None:
+            """When <= `countdown_turns` turns remain and nothing was submitted, append a hard
+            reminder to the latest tool/user message (interceptors may edit, not add, messages).
+            Observed need: Qwen3.5-4B computes the answer, then re-verifies until the turn cap."""
+            left = self.config.max_turns - trace.num_turns
+            if trace.state.answer is not None or left > self.config.countdown_turns or not request.messages:
+                return None
+            last = request.messages[-1]
+            if not isinstance(last, (vf.ToolMessage, vf.UserMessage)) or not isinstance(last.content, str):
+                return None
+            # Idempotent: verifiers runs interceptors once when the tool result is produced and
+            # again when the model request arrives; a second edit of the same message is an error.
+            if "[SYSTEM NOTICE]" in last.content:
+                return None
+            # verifiers also runs interceptors BEFORE a tool executes, with an empty placeholder
+            # result; rewriting that placeholder short-circuits the tool (the rewrite is returned
+            # instead of running it). 0.1.14 did exactly that and swallowed every submit_answer in
+            # the last 4 turns. Never touch an empty placeholder, never touch a submit_answer result.
+            if not last.content.strip():
+                return None
+            if isinstance(last, vf.ToolMessage):
+                for msg in reversed(request.messages[:-1]):
+                    if isinstance(msg, vf.AssistantMessage):
+                        for call in msg.tool_calls or []:
+                            if call.id == last.tool_call_id and call.name == "submit_answer":
+                                return None
+                        break
+            notice = (
+                f"\n\n[SYSTEM NOTICE] Only {left} turn(s) left and nothing has been submitted. "
+                "Call the `submit_answer` tool NOW with your current best estimate, ci_low, ci_high"
+                + (", effect_probability" if self.data.family == "null_detect" else "")
+                + (", adjustment_set" if self.data.family == "adjustment" else "")
+                + ". Do not run more analysis."
             )
-        outcome = rename_map[spec.outcome]
-        return family_reward_arm(
-            self.data.family,
-            scored,
-            true_ate(spec),
-            observed_estimand_scale(frame, outcome),
-            _reference_width(
+            last.content = last.content + notice
+            return request
+
+        def _scored(self, trace: vf.Trace, arm: Arm) -> float:
+            answer = trace.state.answer
+            if answer is None:
+                return 0.0
+            spec, frame, _, rename_map = _pipeline(
                 self._env_key, self.data.task_id, self.data.family, self.data.n_rows, self.data.difficulty
-            ),
-            spec,
-            arm,
-        )
+            )
+            scored = dict(answer)
+            if self.data.family == "adjustment":
+                inverse = {renamed: original for original, renamed in rename_map.items()}
+                names = [str(n) for n in answer["adjustment_set"]]
+                scored["adjustment_set"] = (
+                    [inverse[n] for n in names] if set(names) <= set(inverse) else ["<invalid>"]
+                )
+            outcome = rename_map[spec.outcome]
+            return family_reward_arm(
+                self.data.family,
+                scored,
+                true_ate(spec),
+                observed_estimand_scale(frame, outcome),
+                _reference_width(
+                    self._env_key, self.data.task_id, self.data.family, self.data.n_rows, self.data.difficulty
+                ),
+                spec,
+                arm,
+            )
 
     # The single trained reward. Name kept as `causal_reward` so trace_stats.py works unchanged.
     @vf.reward
@@ -265,6 +286,21 @@ class ArmsTask(CausalTask):
         return (float(answer["ci_high"]) - float(answer["ci_low"])) / ref
 
     @vf.metric
+    async def nudge_in_prompt(self, trace: vf.Trace) -> float:
+        """1.0 if the model actually saw the submit nudge (guards against silent prompt loss)."""
+        for node in trace.nodes[:3]:
+            if NUDGE_MARKER in str(getattr(node.message, "content", "") or ""):
+                return 1.0
+        return 0.0
+
+    @vf.metric
+    async def countdown_notices(self, trace: vf.Trace) -> float:
+        """How many tool results carried the countdown notice (0 on builds without interceptors)."""
+        return float(
+            sum(1 for node in trace.nodes if NOTICE_MARKER in str(getattr(node.message, "content", "") or ""))
+        )
+
+    @vf.metric
     async def submit_calls(self, trace: vf.Trace) -> float:
         """Probe P3: how many times submit_answer was called."""
         n = 0
@@ -280,7 +316,7 @@ class ArmsConfig(CausalGymConfig):
     difficulties: list[str] = Field(default_factory=lambda: ["easy", "medium"])
     """Difficulty tiers the *train* stream may emit; hard is held out by default."""
     submit_nudge: bool = True
-    """Prepend SUBMIT_NUDGE as the system prompt unless an explicit system_prompt file is set."""
+    """Prepend SUBMIT_NUDGE to every task prompt (in the prompt text, not the system prompt)."""
     max_tasks: int = 320
     """Bound the taskset to this many tasks (must be finite; see INFINITE below). The hosted loader
     materialises every task at startup to count them, and each causal-gym task costs an
@@ -297,13 +333,19 @@ class CausalGymArmsTaskset(CausalGymTaskset, vf.Taskset[ArmsTask, ArmsConfig]): 
         unknown = set(config.difficulties) - set(N_ROWS_BY_DIFFICULTY)
         if unknown:
             raise ValueError(f"unknown difficulties: {sorted(unknown)}")
-        if self.system_prompt is None and config.submit_nudge:
-            mt = config.task.max_turns
-            self.system_prompt = SUBMIT_NUDGE.format(max_turns=mt, submit_by=max(3, int(mt * 0.6)))
+        mt = config.task.max_turns
+        self._nudge = (
+            SUBMIT_NUDGE.format(max_turns=mt, submit_by=max(3, int(mt * 0.6))) if config.submit_nudge else None
+        )
 
     def _task(self, idx, task_id, family, n_rows, difficulty, env_key) -> ArmsTask:  # type: ignore[override]
         base = super()._task(idx, task_id, family, n_rows, difficulty, env_key)
-        return ArmsTask(base.data, self.config.task)
+        data = base.data
+        if self._nudge and isinstance(data.prompt, str):
+            # In the prompt text itself: independent of any system-prompt plumbing, which an
+            # older verifiers build might silently skip (a silent loss = 0% submissions again).
+            data = data.model_copy(update={"prompt": self._nudge + "\n\n" + data.prompt})
+        return ArmsTask(data, self.config.task)
 
     # Plain class attribute on purpose: prime-rl's orchestrator reads ``type(taskset).INFINITE``
     # (class-level), and upstream causal-gym's *property* evaluates truthy there, which made
