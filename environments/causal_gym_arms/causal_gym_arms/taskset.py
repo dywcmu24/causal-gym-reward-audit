@@ -183,8 +183,8 @@ class ArmsConfig(CausalGymConfig):
     task: ArmsTaskConfig = ArmsTaskConfig()
     difficulties: list[str] = Field(default_factory=lambda: ["easy", "medium"])
     """Difficulty tiers the *train* stream may emit; hard is held out by default."""
-    max_tasks: int | None = 320
-    """Bound the taskset to this many tasks (None = unbounded). The hosted loader
+    max_tasks: int = 320
+    """Bound the taskset to this many tasks (must be finite; see INFINITE below). The hosted loader
     materialises every task at startup to count them, and each causal-gym task costs an
     SCM draw + solvability check, so keep this small: 320 train tasks = 20 steps of 16
     per epoch. For eval-v1 this takes the first N manifest rows (balanced by construction)."""
@@ -204,18 +204,16 @@ class CausalGymArmsTaskset(CausalGymTaskset, vf.Taskset[ArmsTask, ArmsConfig]): 
         base = super()._task(idx, task_id, family, n_rows, difficulty, env_key)
         return ArmsTask(base.data, self.config.task)
 
-    @property
-    def INFINITE(self) -> bool:  # type: ignore[override]
-        return getattr(self, "_infinite_override", self.config.split == "train" and self.config.max_tasks is None)
-
-    @INFINITE.setter
-    def INFINITE(self, value: bool) -> None:
-        self._infinite_override = value
+    # Plain class attribute on purpose: prime-rl's orchestrator reads ``type(taskset).INFINITE``
+    # (class-level), and upstream causal-gym's *property* evaluates truthy there, which made
+    # the orchestrator treat our 320-task stream as infinite and request task_idx >> 320
+    # (every rollout then fails with IndexError). We are always bounded via ``max_tasks``.
+    INFINITE = False
 
     def load(self) -> Iterator[ArmsTask]:  # type: ignore[override]
         if self.config.split == "eval-v1":
             gen = super().load()  # frozen manifest, all tiers
-            yield from (gen if self.config.max_tasks is None else itertools.islice(gen, self.config.max_tasks))
+            yield from itertools.islice(gen, self.config.max_tasks)
             return
         allowed = set(self.config.difficulties)
         emitted = 0
@@ -236,7 +234,7 @@ class CausalGymArmsTaskset(CausalGymTaskset, vf.Taskset[ArmsTask, ArmsConfig]): 
             except RuntimeError:
                 continue
             emitted += 1
-            if self.config.max_tasks is not None and emitted >= self.config.max_tasks:
+            if emitted >= self.config.max_tasks:
                 return
 
 
