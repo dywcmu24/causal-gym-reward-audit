@@ -1,6 +1,6 @@
 [project]
 name = "causal-gym-arms"
-version = "0.1.13"
+version = "0.1.14"
 description = "Reward-design arms (R0 original / R1 no-width-penalty) and difficulty filtering on top of ulcompute/causal-gym, for the evals-sprint experiment 1."
 requires-python = ">=3.11,<3.14"
 dependencies = ["verifiers>=0.2.0", "numpy", "pandas", "scipy", "pydantic"]  # >=0.2.0 marks v1 API but lets the hosted image keep its own verifiers build

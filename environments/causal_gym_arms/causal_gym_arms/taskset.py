@@ -177,6 +177,10 @@ class ArmsTask(CausalTask):
         last = request.messages[-1]
         if not isinstance(last, (vf.ToolMessage, vf.UserMessage)) or not isinstance(last.content, str):
             return None
+        # Idempotent: verifiers runs interceptors once when the tool result is produced and
+        # again when the model request arrives; a second edit of the same message is an error.
+        if "[SYSTEM NOTICE]" in last.content:
+            return None
         notice = (
             f"\n\n[SYSTEM NOTICE] Only {left} turn(s) left and nothing has been submitted. "
             "Call the `submit_answer` tool NOW with your current best estimate, ci_low, ci_high"
