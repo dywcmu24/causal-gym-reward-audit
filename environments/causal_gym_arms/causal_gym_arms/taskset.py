@@ -142,7 +142,15 @@ class ArmsTask(CausalTask):
         """Keep any oversized tool result from blowing the model's context window."""
         cap = self.config.max_tool_output_chars
         changed = False
-        for msg in request.messages:
+        # Interceptors may only rewrite the *new* trailing user/tool messages of this turn:
+        # walk back from the end and stop at the first assistant message.
+        trailing = []
+        for msg in reversed(request.messages):
+            if isinstance(msg, (vf.ToolMessage, vf.UserMessage)):
+                trailing.append(msg)
+            else:
+                break
+        for msg in trailing:
             if isinstance(msg, vf.ToolMessage) and isinstance(msg.content, str) and len(msg.content) > cap:
                 head, tail = cap * 2 // 3, cap // 3
                 msg.content = (
