@@ -124,6 +124,12 @@ class ArmsTaskConfig(CausalTaskConfig):
     episodes keep sandbox time and cost down; unsubmitted episodes score 0 as before."""
     countdown_turns: int = 4
     """Start injecting the 'submit now' reminder when this many turns remain."""
+    reward_floor: float | None = -1.0
+    """Lower clip applied to the *trained* reward (`causal_reward`) only. Upstream's reward is
+    unbounded below (observed -8.6 on a collider task); one such episode would dominate a
+    GRPO group. Upstream README: "RL training should clip or normalize rewards". The raw,
+    unclipped scores stay available as the `reward_r0` / `reward_r1` metrics, which is what
+    evaluation reports use. None disables clipping."""
     max_tool_output_chars: int = 6000
     """Truncate any single tool result beyond this many characters before it reaches the
     model (head + tail kept). Observed need: Qwen3.5-9B `cat data.csv` -> 559k-token request
@@ -234,7 +240,9 @@ class ArmsTask(CausalTask):
     # The single trained reward. Name kept as `causal_reward` so trace_stats.py works unchanged.
     @vf.reward
     async def causal_reward(self, trace: vf.Trace) -> float:
-        return self._scored(trace, self.config.arm)
+        raw = self._scored(trace, self.config.arm)
+        floor = self.config.reward_floor
+        return raw if floor is None else max(floor, raw)
 
     # Both arms always logged, so any trace can be re-read under either grader.
     @vf.metric
