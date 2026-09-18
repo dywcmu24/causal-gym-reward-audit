@@ -122,6 +122,8 @@ class ArmsTaskConfig(CausalTaskConfig):
     max_turns: int = 20
     """Stop the episode after this many turns (upstream causal-gym allows 40). Shorter
     episodes keep sandbox time and cost down; unsubmitted episodes score 0 as before."""
+    countdown_turns: int = 4
+    """Start injecting the 'submit now' reminder when this many turns remain."""
 
 
 class ArmsTask(CausalTask):
@@ -130,6 +132,27 @@ class ArmsTask(CausalTask):
     @vf.stop
     async def submitted_or_limit(self, trace: vf.Trace) -> bool:  # overrides upstream's 40-turn cap
         return trace.state.answer is not None or trace.num_turns >= self.config.max_turns
+
+    @vf.intercept
+    async def submit_countdown(self, request: vf.Request, trace: vf.Trace) -> vf.Request | None:
+        """When <= `countdown_turns` turns remain and nothing was submitted, append a hard
+        reminder to the latest tool/user message (interceptors may edit, not add, messages).
+        Observed need: Qwen3.5-4B computes the answer, then re-verifies until the turn cap."""
+        left = self.config.max_turns - trace.num_turns
+        if trace.state.answer is not None or left > self.config.countdown_turns or not request.messages:
+            return None
+        last = request.messages[-1]
+        if not isinstance(last, (vf.ToolMessage, vf.UserMessage)) or not isinstance(last.content, str):
+            return None
+        notice = (
+            f"\n\n[SYSTEM NOTICE] Only {left} turn(s) left and nothing has been submitted. "
+            "Call the `submit_answer` tool NOW with your current best estimate, ci_low, ci_high"
+            + (", effect_probability" if self.data.family == "null_detect" else "")
+            + (", adjustment_set" if self.data.family == "adjustment" else "")
+            + ". Do not run more analysis."
+        )
+        last.content = last.content + notice
+        return request
 
     def _scored(self, trace: vf.Trace, arm: Arm) -> float:
         answer = trace.state.answer
