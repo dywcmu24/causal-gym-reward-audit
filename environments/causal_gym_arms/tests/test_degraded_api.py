@@ -98,20 +98,19 @@ def test_reward_floor_and_raw_metric(without_intercept):
 
 
 def test_submit_tool_is_discoverable_on_every_build():
-    """Newer builds call `toolsets()`; the hosted build only reads the `tools` class attribute.
+    """Newer builds call `Task.toolsets()`; the hosted build only reads `tools` class attributes.
 
-    0.1.18 and earlier declared only the former, so `submit_answer` did not exist on hosted:
-    no rollout could submit, all rewards were 0, and the trainer never reached Step 1.
+    0.1.18: declared nowhere the hosted build looks -> no `submit_answer`, every reward 0.
+    0.1.19: declared per task -> one host tunnel per rollout -> Prime's 256 tunnels/hour limit.
+    So on the old API it must be taskset-scoped (one shared server) and NOT also per-task.
     """
-    _, task = _load(without_intercept=False)
-    found = []
+    mod, task = _load(without_intercept=False)
+    ts = mod.CausalGymArmsTaskset(mod.ArmsConfig(split="eval-v1", max_tasks=1))
     if hasattr(task, "tool_servers"):  # old API
-        found.append([type(s).__name__ for s in task.tool_servers()])
-    if hasattr(type(task), "toolsets"):  # new API
-        found.append([type(s).__name__ for s in type(task).toolsets(task.config)])
-    assert found, "no known tool-discovery API on this verifiers build"
-    for names in found:
-        assert names == ["CausalGymToolset"]
+        assert [type(s).__name__ for s in ts.tool_servers()] == ["CausalGymToolset"]
+        assert task.tool_servers() == [], "per-task server on hosted = one tunnel per rollout"
+    else:  # new API
+        assert [type(s).__name__ for s in type(task).toolsets(task.config)] == ["CausalGymToolset"]
     from causal_gym.servers.tool import CausalGymToolset
 
     assert hasattr(CausalGymToolset, "submit_answer")

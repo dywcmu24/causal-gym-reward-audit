@@ -159,13 +159,6 @@ class ArmsTaskConfig(CausalTaskConfig):
 class ArmsTask(CausalTask):
     config: ArmsTaskConfig
 
-    # Tool discovery changed between verifiers builds. Newer builds call the `toolsets()`
-    # classmethod (upstream defines it); the older hosted build (0.2.2.dev6) only reads this
-    # class attribute and never calls `toolsets()`. Without it `submit_answer` does not exist
-    # on hosted: no rollout can submit, every reward is 0, every GRPO group is zero-advantage
-    # and the trainer never reaches Step 1 (smoke run fw0jvhf0qif51ta5ztyfaunt, 2026-09-19).
-    tools = (CausalGymToolset,)
-
     @vf.stop
     async def submitted_or_limit(self, trace: vf.Trace) -> bool:  # overrides upstream's 40-turn cap
         return trace.state.answer is not None or trace.num_turns >= self.config.max_turns
@@ -334,6 +327,18 @@ class ArmsConfig(CausalGymConfig):
 
 class CausalGymArmsTaskset(CausalGymTaskset, vf.Taskset[ArmsTask, ArmsConfig]):  # re-parameterise generics so the CLI narrows to ArmsConfig
     """causal-gym's taskset with (a) ArmsTask instead of CausalTask, (b) a difficulty filter."""
+
+    # Tool discovery on the older hosted verifiers build (0.2.2.dev6). Newer builds call the
+    # `toolsets()` classmethod upstream defines; the hosted build never calls it and only reads
+    # `tools` class attributes. Two bugs came from this:
+    #   0.1.18: nothing declared -> `submit_answer` did not exist on hosted, every reward was 0.
+    #   0.1.19: declared on the Task -> one tool server *per rollout*; each needs its own host
+    #           tunnel into the remote sandbox and Prime allows 256 tunnels/hour
+    #           ("Hourly tunnel creation limit exceeded", run q9x1oo2856b0bw1v1nmnph5j).
+    # Declared on the Taskset it is a worker-scoped shared server: started once, ONE tunnel,
+    # and each rollout's state still reaches it through the per-request state URL.
+    # The toolset is task-agnostic (it reads `state.family`, set in `CausalTask.setup`).
+    tools = (CausalGymToolset,)
 
     def __init__(self, config: ArmsConfig) -> None:
         super().__init__(config)
