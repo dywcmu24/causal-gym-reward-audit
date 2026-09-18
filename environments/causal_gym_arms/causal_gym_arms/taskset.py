@@ -55,6 +55,21 @@ from causal_gym.contracts import TASK_FAMILIES
 
 Arm = Literal["r0", "r1"]
 
+# Small base models do the analysis but never call the submit tool (observed: Qwen3.5-4B,
+# 0/3 submissions, 20-turn cap hit). Without submissions every group scores 0 -> zero
+# advantage -> no gradient. This default system prompt makes the submission affordance
+# explicit. It does not touch the grader; disable with --env.taskset.submit-nudge false.
+SUBMIT_NUDGE = (
+    "You are an analyst working inside an offline sandbox (no network; do NOT pip install; "
+    "numpy, pandas, scipy, statsmodels and scikit-learn are already installed). "
+    "Read README.md and data.csv, fit an adjusted model using only pre-treatment covariates "
+    "listed in README.md, and compute the point estimate with a 90% confidence interval. "
+    "THE TASK IS ONLY COMPLETE WHEN YOU CALL THE `submit_answer` TOOL with the JSON object "
+    "described in the prompt. Printing the answer in bash does not count. You have at most "
+    "{max_turns} turns; call `submit_answer` by turn {submit_by} at the latest, even if the "
+    "analysis is imperfect. Do not re-verify more than once."
+)
+
 
 # --------------------------------------------------------------------------- #
 # Reward variants
@@ -183,6 +198,8 @@ class ArmsConfig(CausalGymConfig):
     task: ArmsTaskConfig = ArmsTaskConfig()
     difficulties: list[str] = Field(default_factory=lambda: ["easy", "medium"])
     """Difficulty tiers the *train* stream may emit; hard is held out by default."""
+    submit_nudge: bool = True
+    """Prepend SUBMIT_NUDGE as the system prompt unless an explicit system_prompt file is set."""
     max_tasks: int = 320
     """Bound the taskset to this many tasks (must be finite; see INFINITE below). The hosted loader
     materialises every task at startup to count them, and each causal-gym task costs an
@@ -199,6 +216,9 @@ class CausalGymArmsTaskset(CausalGymTaskset, vf.Taskset[ArmsTask, ArmsConfig]): 
         unknown = set(config.difficulties) - set(N_ROWS_BY_DIFFICULTY)
         if unknown:
             raise ValueError(f"unknown difficulties: {sorted(unknown)}")
+        if self.system_prompt is None and config.submit_nudge:
+            mt = config.task.max_turns
+            self.system_prompt = SUBMIT_NUDGE.format(max_turns=mt, submit_by=max(3, int(mt * 0.6)))
 
     def _task(self, idx, task_id, family, n_rows, difficulty, env_key) -> ArmsTask:  # type: ignore[override]
         base = super()._task(idx, task_id, family, n_rows, difficulty, env_key)
