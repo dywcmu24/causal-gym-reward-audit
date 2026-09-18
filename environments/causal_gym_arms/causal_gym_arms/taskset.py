@@ -62,7 +62,7 @@ Arm = Literal["r0", "r1"]
 SUBMIT_NUDGE = (
     "You are an analyst working inside an offline sandbox (no network; do NOT pip install; "
     "numpy, pandas, scipy, statsmodels and scikit-learn are already installed). "
-    "Read README.md and data.csv, fit an adjusted model using only pre-treatment covariates "
+    "Read README.md; inspect data.csv with head/describe (never print the whole file); fit an adjusted model using only pre-treatment covariates "
     "listed in README.md, and compute the point estimate with a 90% confidence interval. "
     "THE TASK IS ONLY COMPLETE WHEN YOU CALL THE `submit_answer` TOOL with the JSON object "
     "described in the prompt. Printing the answer in bash does not count. You have at most "
@@ -124,6 +124,10 @@ class ArmsTaskConfig(CausalTaskConfig):
     episodes keep sandbox time and cost down; unsubmitted episodes score 0 as before."""
     countdown_turns: int = 4
     """Start injecting the 'submit now' reminder when this many turns remain."""
+    max_tool_output_chars: int = 6000
+    """Truncate any single tool result beyond this many characters before it reaches the
+    model (head + tail kept). Observed need: Qwen3.5-9B `cat data.csv` -> 559k-token request
+    -> context_length error on a 65k-context endpoint."""
 
 
 class ArmsTask(CausalTask):
@@ -132,6 +136,23 @@ class ArmsTask(CausalTask):
     @vf.stop
     async def submitted_or_limit(self, trace: vf.Trace) -> bool:  # overrides upstream's 40-turn cap
         return trace.state.answer is not None or trace.num_turns >= self.config.max_turns
+
+    @vf.intercept(priority=10)  # runs before submit_countdown (higher priority first)
+    async def cap_tool_output(self, request: vf.Request, trace: vf.Trace) -> vf.Request | None:
+        """Keep any oversized tool result from blowing the model's context window."""
+        cap = self.config.max_tool_output_chars
+        changed = False
+        for msg in request.messages:
+            if isinstance(msg, vf.ToolMessage) and isinstance(msg.content, str) and len(msg.content) > cap:
+                head, tail = cap * 2 // 3, cap // 3
+                msg.content = (
+                    msg.content[:head]
+                    + f"\n\n[... output truncated: {len(msg.content) - cap} characters omitted; "
+                    "do not print whole files, use head/summary statistics ...]\n\n"
+                    + msg.content[-tail:]
+                )
+                changed = True
+        return request if changed else None
 
     @vf.intercept
     async def submit_countdown(self, request: vf.Request, trace: vf.Trace) -> vf.Request | None:
