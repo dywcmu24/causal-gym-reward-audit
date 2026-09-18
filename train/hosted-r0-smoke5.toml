@@ -16,7 +16,7 @@ enable_thinking = false
 [[env]]
 name = "causal-gym-arms-r0"
 taskset = { id = "darcyw/causal-gym-arms", split = "train", difficulties = ["easy", "medium"], max_tasks = 320, task = { arm = "r0", max_turns = 20 } }
-harness = { id = "bash", runtime = { type = "prime" } }
+harness = { id = "bash", tool_timeout = 120, runtime = { type = "prime" } }
 
 [eval]
 interval = 5
@@ -27,7 +27,7 @@ skip_first_step = true
 [[eval.env]]
 name = "causal-gym-arms-eval-v1"
 taskset = { id = "darcyw/causal-gym-arms", split = "eval-v1", max_tasks = 9, task = { arm = "r0", max_turns = 20 } }
-harness = { id = "bash", runtime = { type = "prime" } }
+harness = { id = "bash", tool_timeout = 120, runtime = { type = "prime" } }
 
 [[pre_batch_filters]]
 type = "zero_advantage"

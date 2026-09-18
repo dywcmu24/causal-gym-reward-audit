@@ -21,7 +21,7 @@ enable_thinking = false
 [[env]]
 name = "causal-gym-arms-r0"
 taskset = { id = "darcyw/causal-gym-arms", split = "train", difficulties = ["easy", "medium"], max_tasks = 320, task = { arm = "r0", max_turns = 20 } }
-harness = { id = "bash", runtime = { type = "prime" } }
+harness = { id = "bash", tool_timeout = 120, runtime = { type = "prime" } }
 
 # Held-out evaluation during training on the frozen public split (all tiers incl. hard).
 [eval]
@@ -33,7 +33,7 @@ skip_first_step = false
 [[eval.env]]
 name = "causal-gym-arms-eval-v1"
 taskset = { id = "darcyw/causal-gym-arms", split = "eval-v1", max_tasks = 18, task = { arm = "r0", max_turns = 20 } }
-harness = { id = "bash", runtime = { type = "prime" } }
+harness = { id = "bash", tool_timeout = 120, runtime = { type = "prime" } }
 
 [[pre_batch_filters]]
 type = "zero_advantage"   # drop all-pass / all-fail groups (no gradient) — SPEC "难度校准 / 无梯度组"
