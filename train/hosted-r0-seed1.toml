@@ -21,7 +21,7 @@ enable_thinking = false
 [[env]]
 name = "causal-gym-arms-r0"
 taskset = { id = "darcyw/causal-gym-arms", split = "train", difficulties = ["easy", "medium"], max_tasks = 320, task = { arm = "r0", max_turns = 20 } }
-harness = { id = "bash", runtime = { type = "prime" } }
+harness = { id = "bash", env = { UV_EXCLUDE_NEWER = "2026-07-28T13:43:00Z" }, runtime = { type = "prime" } }
 
 # Held-out evaluation during training on the frozen public split (all tiers incl. hard).
 [eval]
@@ -33,7 +33,7 @@ skip_first_step = false
 [[eval.env]]
 name = "causal-gym-arms-eval-v1"
 taskset = { id = "darcyw/causal-gym-arms", split = "eval-v1", max_tasks = 18, task = { arm = "r0", max_turns = 20 } }
-harness = { id = "bash", runtime = { type = "prime" } }
+harness = { id = "bash", env = { UV_EXCLUDE_NEWER = "2026-07-28T13:43:00Z" }, runtime = { type = "prime" } }
 
 [[pre_batch_filters]]
 type = "zero_advantage"   # drop all-pass / all-fail groups (no gradient) — SPEC "难度校准 / 无梯度组"
@@ -46,3 +46,8 @@ keep_cloud = 4
 [adapters]
 interval = 20
 keep_last = 4
+
+# UV_EXCLUDE_NEWER pins the sandbox-side MCP client to 1.x. The hosted verifiers build (0.2.2.dev6)
+# declares an unpinned "mcp" dependency for the bash harness program; since mcp 2.0.0 (2026-07-28 13:45 UTC)
+# uv installs 2.x in the sandbox while the tool server speaks 1.x, and `session.initialize()` hangs.
+# Newer verifiers pins "mcp>=1.24.0,<2"; this env var gives the old build the same result.

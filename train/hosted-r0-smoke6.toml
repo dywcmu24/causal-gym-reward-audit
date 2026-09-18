@@ -16,7 +16,7 @@ enable_thinking = false
 [[env]]
 name = "causal-gym-arms-r0"
 taskset = { id = "darcyw/causal-gym-arms", split = "train", difficulties = ["easy", "medium"], max_tasks = 320, task = { arm = "r0", max_turns = 20 } }
-harness = { id = "bash", runtime = { type = "prime" } }
+harness = { id = "bash", env = { UV_EXCLUDE_NEWER = "2026-07-28T13:43:00Z" }, runtime = { type = "prime" } }
 
 [eval]
 interval = 5
@@ -27,10 +27,15 @@ skip_first_step = true
 [[eval.env]]
 name = "causal-gym-arms-eval-v1"
 taskset = { id = "darcyw/causal-gym-arms", split = "eval-v1", max_tasks = 9, task = { arm = "r0", max_turns = 20 } }
-harness = { id = "bash", runtime = { type = "prime" } }
+harness = { id = "bash", env = { UV_EXCLUDE_NEWER = "2026-07-28T13:43:00Z" }, runtime = { type = "prime" } }
 
 # smoke6 (2026-09-19): no zero_advantage filter, 2 steps.
 # A smoke run tests the platform, so it must finish whether or not the model earns reward.
 # smoke5 sat at "Train batch 0/8" while finished rollouts left the buffer: consistent with whole
 # groups being dropped for identical rewards. Without the filter every group enters the batch,
 # Step 1 lands, and `prime train rollouts` shows what the model actually did on hosted.
+
+# UV_EXCLUDE_NEWER pins the sandbox-side MCP client to 1.x. The hosted verifiers build (0.2.2.dev6)
+# declares an unpinned "mcp" dependency for the bash harness program; since mcp 2.0.0 (2026-07-28 13:45 UTC)
+# uv installs 2.x in the sandbox while the tool server speaks 1.x, and `session.initialize()` hangs.
+# Newer verifiers pins "mcp>=1.24.0,<2"; this env var gives the old build the same result.
