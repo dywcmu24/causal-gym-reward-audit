@@ -1,0 +1,36 @@
+# 5-step smoke with the 0.1.8 fix. Goal: see "Step 1..5" with non-zero reward and low error rate. ~$2-3.
+name = "causal-gym-arms-r0-smoke6"
+model = "Qwen/Qwen3.5-4B"
+loss = "rl"
+max_steps = 2
+
+batch_size = 8
+rollouts_per_example = 8
+max_inflight_rollouts = 64
+
+[sampling]
+max_tokens = 2048
+temperature = 1.0
+enable_thinking = false
+
+[[env]]
+name = "causal-gym-arms-r0"
+taskset = { id = "darcyw/causal-gym-arms", split = "train", difficulties = ["easy", "medium"], max_tasks = 320, task = { arm = "r0", max_turns = 20 } }
+harness = { id = "bash", runtime = { type = "prime" } }
+
+[eval]
+interval = 5
+num_examples = 9
+rollouts_per_example = 1
+skip_first_step = true
+
+[[eval.env]]
+name = "causal-gym-arms-eval-v1"
+taskset = { id = "darcyw/causal-gym-arms", split = "eval-v1", max_tasks = 9, task = { arm = "r0", max_turns = 20 } }
+harness = { id = "bash", runtime = { type = "prime" } }
+
+# smoke6 (2026-09-19): no zero_advantage filter, 2 steps.
+# A smoke run tests the platform, so it must finish whether or not the model earns reward.
+# smoke5 sat at "Train batch 0/8" while finished rollouts left the buffer: consistent with whole
+# groups being dropped for identical rewards. Without the filter every group enters the batch,
+# Step 1 lands, and `prime train rollouts` shows what the model actually did on hosted.

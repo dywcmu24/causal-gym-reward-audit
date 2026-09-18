@@ -95,3 +95,23 @@ def test_reward_floor_and_raw_metric(without_intercept):
     assert asyncio.run(task.causal_reward(wrong)) == -1.0
     assert asyncio.run(task.reward_r0(wrong)) < -1.0
     assert asyncio.run(task.causal_reward(_Trace(None))) == 0.0
+
+
+def test_submit_tool_is_discoverable_on_every_build():
+    """Newer builds call `toolsets()`; the hosted build only reads the `tools` class attribute.
+
+    0.1.18 and earlier declared only the former, so `submit_answer` did not exist on hosted:
+    no rollout could submit, all rewards were 0, and the trainer never reached Step 1.
+    """
+    _, task = _load(without_intercept=False)
+    found = []
+    if hasattr(task, "tool_servers"):  # old API
+        found.append([type(s).__name__ for s in task.tool_servers()])
+    if hasattr(type(task), "toolsets"):  # new API
+        found.append([type(s).__name__ for s in type(task).toolsets(task.config)])
+    assert found, "no known tool-discovery API on this verifiers build"
+    for names in found:
+        assert names == ["CausalGymToolset"]
+    from causal_gym.servers.tool import CausalGymToolset
+
+    assert hasattr(CausalGymToolset, "submit_answer")

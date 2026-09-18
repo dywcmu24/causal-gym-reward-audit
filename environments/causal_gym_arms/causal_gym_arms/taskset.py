@@ -52,6 +52,7 @@ from causal_gym.taskset import (
 )
 from causal_gym.rng_keys import default_env_key, train_task_id
 from causal_gym.contracts import TASK_FAMILIES
+from causal_gym.servers.tool import CausalGymToolset
 
 Arm = Literal["r0", "r1"]
 
@@ -157,6 +158,13 @@ class ArmsTaskConfig(CausalTaskConfig):
 
 class ArmsTask(CausalTask):
     config: ArmsTaskConfig
+
+    # Tool discovery changed between verifiers builds. Newer builds call the `toolsets()`
+    # classmethod (upstream defines it); the older hosted build (0.2.2.dev6) only reads this
+    # class attribute and never calls `toolsets()`. Without it `submit_answer` does not exist
+    # on hosted: no rollout can submit, every reward is 0, every GRPO group is zero-advantage
+    # and the trainer never reaches Step 1 (smoke run fw0jvhf0qif51ta5ztyfaunt, 2026-09-19).
+    tools = (CausalGymToolset,)
 
     @vf.stop
     async def submitted_or_limit(self, trace: vf.Trace) -> bool:  # overrides upstream's 40-turn cap
