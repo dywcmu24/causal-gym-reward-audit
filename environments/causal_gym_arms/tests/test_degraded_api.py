@@ -1,0 +1,97 @@
+"""The hosted image ships an older verifiers build without the interceptor API.
+
+0.1.17 put `_scored` inside the `if _HAS_INTERCEPT:` block by accident: everything passed
+locally (API present) and every rollout failed at scoring on the hosted run (API absent).
+These tests exercise the *whole* hook surface (stop, rewards, metrics) in both modes, so a
+degraded build can never again lose a method silently.
+"""
+
+import asyncio
+import importlib
+
+import pytest
+
+import verifiers.v1 as vf
+
+
+class _State:
+    family = "ate"
+    answer = None
+
+
+class _Node:
+    def __init__(self, role, content="", tool_calls=None, sampled=False):
+        self.message = type("M", (), {"role": role, "content": content, "tool_calls": tool_calls})()
+        self.sampled = sampled
+
+
+class _Trace:
+    def __init__(self, answer):
+        self.state = _State()
+        self.state.answer = answer
+        self.nodes = [
+            _Node("user", "prompt"),
+            _Node("assistant", "", [type("C", (), {"name": "submit_answer"})()], sampled=True),
+        ]
+
+    @property
+    def num_turns(self):
+        return sum(1 for n in self.nodes if n.sampled)
+
+
+def _load(without_intercept: bool):
+    saved = getattr(vf, "intercept", None)
+    if without_intercept and saved is not None:
+        del vf.intercept
+    try:
+        import causal_gym_arms.taskset as mod
+
+        mod = importlib.reload(mod)
+        ts = mod.CausalGymArmsTaskset(
+            mod.ArmsConfig(split="eval-v1", max_tasks=1, task=mod.ArmsTaskConfig(arm="r0"))
+        )
+        return mod, next(iter(ts.load()))  # load() exists on every verifiers build we target
+    finally:
+        if without_intercept and saved is not None:
+            vf.intercept = saved
+
+
+@pytest.mark.parametrize("without_intercept", [False, True])
+def test_every_hook_runs(without_intercept):
+    from causal_gym.taskset import _truth
+
+    try:  # module moved between verifiers builds
+        from verifiers.v1.utils.decorators import discover_decorated
+    except ModuleNotFoundError:
+        from verifiers.v1.decorators import discover_decorated
+
+    mod, task = _load(without_intercept)
+    api_present = hasattr(vf, "intercept")  # False for real on the old hosted build
+    assert mod._HAS_INTERCEPT is (api_present and not without_intercept)
+    without_intercept = not mod._HAS_INTERCEPT
+
+    truth = _truth(task._env_key, task.data.task_id, task.data.family, task.data.n_rows, task.data.difficulty)
+    trace = _Trace({"estimate": truth, "ci_low": truth - 0.05, "ci_high": truth + 0.05})
+
+    for kind in ("stop", "reward", "metric"):
+        hooks = discover_decorated(task, kind)
+        assert hooks, f"no {kind} hooks discovered"
+        for hook in hooks:
+            value = asyncio.run(hook(trace))
+            assert value is not None, f"{kind} hook {hook.__name__} returned None"
+
+    interceptors = discover_decorated(task, "intercept")
+    assert bool(interceptors) is (not without_intercept)
+    assert mod.NUDGE_MARKER in task.data.prompt  # the nudge never depends on the interceptor API
+
+
+@pytest.mark.parametrize("without_intercept", [False, True])
+def test_reward_floor_and_raw_metric(without_intercept):
+    from causal_gym.taskset import _truth
+
+    _, task = _load(without_intercept)
+    truth = _truth(task._env_key, task.data.task_id, task.data.family, task.data.n_rows, task.data.difficulty)
+    wrong = _Trace({"estimate": truth + 5, "ci_low": truth + 4.95, "ci_high": truth + 5.05})
+    assert asyncio.run(task.causal_reward(wrong)) == -1.0
+    assert asyncio.run(task.reward_r0(wrong)) < -1.0
+    assert asyncio.run(task.causal_reward(_Trace(None))) == 0.0

@@ -162,6 +162,33 @@ class ArmsTask(CausalTask):
     async def submitted_or_limit(self, trace: vf.Trace) -> bool:  # overrides upstream's 40-turn cap
         return trace.state.answer is not None or trace.num_turns >= self.config.max_turns
 
+    def _scored(self, trace: vf.Trace, arm: Arm) -> float:
+        answer = trace.state.answer
+        if answer is None:
+            return 0.0
+        spec, frame, _, rename_map = _pipeline(
+            self._env_key, self.data.task_id, self.data.family, self.data.n_rows, self.data.difficulty
+        )
+        scored = dict(answer)
+        if self.data.family == "adjustment":
+            inverse = {renamed: original for original, renamed in rename_map.items()}
+            names = [str(n) for n in answer["adjustment_set"]]
+            scored["adjustment_set"] = (
+                [inverse[n] for n in names] if set(names) <= set(inverse) else ["<invalid>"]
+            )
+        outcome = rename_map[spec.outcome]
+        return family_reward_arm(
+            self.data.family,
+            scored,
+            true_ate(spec),
+            observed_estimand_scale(frame, outcome),
+            _reference_width(
+                self._env_key, self.data.task_id, self.data.family, self.data.n_rows, self.data.difficulty
+            ),
+            spec,
+            arm,
+        )
+
     if _HAS_INTERCEPT:
 
         @_intercept(priority=10)  # runs before submit_countdown (higher priority first)
@@ -230,33 +257,6 @@ class ArmsTask(CausalTask):
             )
             last.content = last.content + notice
             return request
-
-        def _scored(self, trace: vf.Trace, arm: Arm) -> float:
-            answer = trace.state.answer
-            if answer is None:
-                return 0.0
-            spec, frame, _, rename_map = _pipeline(
-                self._env_key, self.data.task_id, self.data.family, self.data.n_rows, self.data.difficulty
-            )
-            scored = dict(answer)
-            if self.data.family == "adjustment":
-                inverse = {renamed: original for original, renamed in rename_map.items()}
-                names = [str(n) for n in answer["adjustment_set"]]
-                scored["adjustment_set"] = (
-                    [inverse[n] for n in names] if set(names) <= set(inverse) else ["<invalid>"]
-                )
-            outcome = rename_map[spec.outcome]
-            return family_reward_arm(
-                self.data.family,
-                scored,
-                true_ate(spec),
-                observed_estimand_scale(frame, outcome),
-                _reference_width(
-                    self._env_key, self.data.task_id, self.data.family, self.data.n_rows, self.data.difficulty
-                ),
-                spec,
-                arm,
-            )
 
     # The single trained reward. Name kept as `causal_reward` so trace_stats.py works unchanged.
     @vf.reward

@@ -57,6 +57,8 @@
 - 主路径：**Prime Hosted Training**（`prime train rl.toml`），LoRA，沙箱在 Prime 侧，本机不需要 GPU。
 - 备选：租单张 H100（Prime pods / RunPod），本地 prime-rl，沙箱用 `runtime.type = "prime"` 避免 Docker-in-Docker。
 - 顺序：先 R0 一个种子跑通并看曲线 → R1 → 第二种子 → R2。
+- **托管与本机的条件差异（2026-09-19 记录）**：托管镜像的 verifiers 是 0.2.2.dev6，没有拦截器 API。因此云端训练时模型只看到提示词里的交卷提醒（`nudge_in_prompt`），没有倒计时提醒，也没有工具输出截断；本机 0.1.15 的校准表三样都开。三条训练线都在托管上跑，彼此条件相同，实验一的对照不受影响。受影响的是"本机校准数字"和"云端训练曲线"之间的比较：云端交卷率预期更低，两边不直接比。训练后模型的正式评测统一在本机做（三样都开），基座也在同一条件下重测。
+- 上云端前必跑 `scripts/test_hosted_compat.sh`（用托管同款 verifiers 跑判分测试）。
 - 预算：六次训练 + 评测 API，目标 ≤ $300。
 
 ## 7. 与项目 B 的接口
