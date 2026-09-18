@@ -181,6 +181,19 @@ class ArmsTask(CausalTask):
         # again when the model request arrives; a second edit of the same message is an error.
         if "[SYSTEM NOTICE]" in last.content:
             return None
+        # verifiers also runs interceptors BEFORE a tool executes, with an empty placeholder
+        # result; rewriting that placeholder short-circuits the tool (the rewrite is returned
+        # instead of running it). 0.1.14 did exactly that and swallowed every submit_answer in
+        # the last 4 turns. Never touch an empty placeholder, never touch a submit_answer result.
+        if not last.content.strip():
+            return None
+        if isinstance(last, vf.ToolMessage):
+            for msg in reversed(request.messages[:-1]):
+                if isinstance(msg, vf.AssistantMessage):
+                    for call in msg.tool_calls or []:
+                        if call.id == last.tool_call_id and call.name == "submit_answer":
+                            return None
+                    break
         notice = (
             f"\n\n[SYSTEM NOTICE] Only {left} turn(s) left and nothing has been submitted. "
             "Call the `submit_answer` tool NOW with your current best estimate, ci_low, ci_high"
