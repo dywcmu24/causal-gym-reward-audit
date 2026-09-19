@@ -150,6 +150,17 @@ class ArmsTaskConfig(CausalTaskConfig):
     GRPO group. Upstream README: "RL training should clip or normalize rewards". The raw,
     unclipped scores stay available as the `reward_r0` / `reward_r1` metrics, which is what
     evaluation reports use. None disables clipping."""
+    no_submit_reward: float = 0.0
+    """Trained reward (`causal_reward`) of an episode that ends without a valid submission.
+    Upstream scores it 0.0 with no stated rationale, which puts silence above every low-effort
+    answer (uninformed submissions score about -1 after clipping; scripts/lazy_baselines.py).
+    Run lzn609kzna2oowta126fhgwb (R0, 2026-09-19): submit rate on the fixed eval fell 0.64 -> 0.31
+    in 10 steps while non-submitters already had negative advantage in 80/81 groups, so this is a
+    test of whether a *stronger* anti-silence signal stops the slide, not a claim about its cause.
+    -0.5 keeps upstream's ordering good > weak > silent > confidently wrong (-1 floor) and maps to
+    a break-even answer confidence of ~0.27 (Kalai et al. 2025); cf. DAPO's soft overlong
+    punishment. TruthRL warns that penalising abstention raises confident errors: watch the
+    floor-hit rate. Only the trained reward changes; `reward_r0` / `reward_r1` stay raw (0.0)."""
     max_tool_output_chars: int = 6000
     """Truncate any single tool result beyond this many characters before it reaches the
     model (head + tail kept). Observed need: Qwen3.5-9B `cat data.csv` -> 559k-token request
@@ -262,6 +273,8 @@ class ArmsTask(CausalTask):
     # The single trained reward. Name kept as `causal_reward` so trace_stats.py works unchanged.
     @vf.reward
     async def causal_reward(self, trace: vf.Trace) -> float:
+        if trace.state.answer is None:
+            return self.config.no_submit_reward
         raw = self._scored(trace, self.config.arm)
         floor = self.config.reward_floor
         return raw if floor is None else max(floor, raw)

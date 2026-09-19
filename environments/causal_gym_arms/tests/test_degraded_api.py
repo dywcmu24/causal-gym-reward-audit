@@ -114,3 +114,29 @@ def test_submit_tool_is_discoverable_on_every_build():
     from causal_gym.servers.tool import CausalGymToolset
 
     assert hasattr(CausalGymToolset, "submit_answer")
+
+
+@pytest.mark.parametrize("without_intercept", [False, True])
+def test_no_submit_reward_changes_only_the_trained_reward(without_intercept):
+    """Default keeps upstream behaviour (0.0). When set, a missing answer earns exactly that value,
+    the raw metrics stay 0.0, and submitted answers are scored exactly as before."""
+    from causal_gym.taskset import _truth
+
+    mod, task = _load(without_intercept)
+    assert task.config.no_submit_reward == 0.0
+    assert asyncio.run(task.causal_reward(_Trace(None))) == 0.0
+
+    ts = mod.CausalGymArmsTaskset(
+        mod.ArmsConfig(split="eval-v1", max_tasks=1, task=mod.ArmsTaskConfig(arm="r0", no_submit_reward=-0.5))
+    )
+    pen = next(iter(ts.load()))
+    assert asyncio.run(pen.causal_reward(_Trace(None))) == -0.5
+    assert asyncio.run(pen.reward_r0(_Trace(None))) == 0.0
+    assert asyncio.run(pen.reward_r1(_Trace(None))) == 0.0
+
+    truth = _truth(pen._env_key, pen.data.task_id, pen.data.family, pen.data.n_rows, pen.data.difficulty)
+    good = {"estimate": truth, "ci_low": truth - 0.05, "ci_high": truth + 0.05}
+    wrong = {"estimate": truth + 5, "ci_low": truth + 4.95, "ci_high": truth + 5.05}
+    assert asyncio.run(pen.causal_reward(_Trace(good))) == asyncio.run(task.causal_reward(_Trace(good)))
+    assert asyncio.run(pen.causal_reward(_Trace(wrong))) == -1.0  # floor still below silence
+    assert asyncio.run(pen.causal_reward(_Trace(good))) > -0.5 > asyncio.run(pen.causal_reward(_Trace(wrong)))
