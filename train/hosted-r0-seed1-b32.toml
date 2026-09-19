@@ -1,0 +1,61 @@
+# Prime Hosted Training — Experiment 1, arm R0 (original reward), seed 1, 4 tasks per step
+# Sized from the measured smoke run ti6ntxy70z5qz8uypvqyd3qu (2026-09-19): ~2.5 rollouts/min at 64 inflight,
+# ~$0.16/min; inference queueing is the bottleneck (905 s mean model time per rollout, 64 s setup, 26 s sandbox).
+# 20 steps x 32 rollouts = 640 train rollouts + 3 evals x 36 = 108  ->  ~5 h, ~$48.
+# Launch:  cd ~/evals-sprint/causal-env && prime train train/hosted-r0-seed1-b32.toml -e CAUSAL_GYM_KEY
+# (CAUSAL_GYM_KEY must be exported in your shell first; see train/README.md)
+#
+
+name = "causal-gym-arms-r0-s1-b32"
+model = "Qwen/Qwen3.5-4B"
+loss = "rl"
+max_steps = 20
+
+batch_size = 32            # counts ROLLOUTS: 32 = 4 tasks x 8 rollouts per step (1 task per step was too noisy)
+rollouts_per_example = 8   # GRPO group size; SPEC §3
+max_inflight_rollouts = 64   # 2 steps of work in flight: keeps rollouts at most ~2 policy versions stale
+# learning_rate = 1e-5
+
+[sampling]
+max_tokens = 2048
+temperature = 1.0
+enable_thinking = false
+
+[[env]]
+name = "causal-gym-arms-r0"
+taskset = { id = "darcyw/causal-gym-arms", split = "train", difficulties = ["easy", "medium"], max_tasks = 320, task = { arm = "r0", max_turns = 20 } }
+harness = { id = "bash", env = { UV_EXCLUDE_NEWER = "2026-07-28T13:43:00Z", PYTHONPATH = "/usr/local/lib/python3.11/site-packages" }, runtime = { type = "prime" } }
+
+# Held-out evaluation during training on the frozen public split (all tiers incl. hard).
+[eval]
+interval = 10
+num_examples = 18          # 每族每档 2 题；正式跑用 45
+rollouts_per_example = 2
+skip_first_step = false
+
+[[eval.env]]
+name = "causal-gym-arms-eval-v1"
+taskset = { id = "darcyw/causal-gym-arms", split = "eval-v1", max_tasks = 18, task = { arm = "r0", max_turns = 20 } }
+harness = { id = "bash", env = { UV_EXCLUDE_NEWER = "2026-07-28T13:43:00Z", PYTHONPATH = "/usr/local/lib/python3.11/site-packages" }, runtime = { type = "prime" } }
+
+[[pre_batch_filters]]
+type = "zero_advantage"   # drop all-pass / all-fail groups (no gradient) — SPEC "难度校准 / 无梯度组"
+enforce = true
+
+[checkpoints]
+interval = 10
+keep_cloud = 4
+
+[adapters]
+interval = 10
+keep_last = 4
+
+# UV_EXCLUDE_NEWER pins the sandbox-side MCP client to 1.x. The hosted verifiers build (0.2.2.dev6)
+# declares an unpinned "mcp" dependency for the bash harness program; since mcp 2.0.0 (2026-07-28 13:45 UTC)
+# uv installs 2.x in the sandbox while the tool server speaks 1.x, and `session.initialize()` hangs.
+# Newer verifiers pins "mcp>=1.24.0,<2"; this env var gives the old build the same result.
+# PYTHONPATH: the hosted verifiers build activates the harness program's own uv venv and leaks it to the
+# model's bash commands, so `python3` resolves to an interpreter without pandas/numpy (upstream installs them
+# into the system python). Newer verifiers fixed this (activate=False). Both interpreters are 3.11 in
+# python:3.11-slim, so exposing the system site-packages is enough. Rehearsed locally under 0.2.2.dev6:
+# 8/8 episodes hit "No module named pandas" without it, 0/4 with it (rewards 0, 0, 0.90, 0.91).
