@@ -23,6 +23,7 @@ Usage:
 
 from __future__ import annotations
 
+import asyncio
 import itertools
 import json
 import os
@@ -393,18 +394,36 @@ class ArmsTask(CausalTask):
         reply.raise_for_status()
         return reply.json()["choices"][0]["message"]["content"] or ""
 
+    async def _judge_once(self, trace: vf.Trace) -> float | None:
+        """One judge call under a hard total deadline. Never raises: failure or garbage -> None."""
+        try:
+            text = await asyncio.wait_for(
+                self._call_judge(build_judge_transcript(trace, self.config.judge_max_chars)),
+                timeout=self.config.judge_timeout_s,  # httpx's timeout is per phase, not a total
+            )
+            return parse_judge_reply(text)
+        except Exception:  # noqa: BLE001 - scoring must not fail because a judge call did
+            return None
+
     async def _judge(self, trace: vf.Trace) -> float | None:
-        """Judge score in [0, 1], cached per trace so the metric and the reward share one API call.
-        Never raises: a failed or unparsable call returns None (no bonus, `judge_failed` = 1)."""
+        """Judge score in [0, 1] or None, with exactly ONE API call per trace.
+
+        The hosted scorer runs all metrics concurrently (asyncio.gather) and the rewards after them,
+        so a plain "if key not in cache" lets judge_score / judge_scored / judge_failed each fire
+        their own call before any result is stored (3x cost, possibly inconsistent values; found in
+        independent review, 2026-09-20). The cache therefore holds the in-flight future, and every
+        caller awaits that same future. Finished results are stored as a 1-tuple."""
         cache = self.__dict__.setdefault("_judge_cache", {})
         key = getattr(trace, "id", None) or id(trace)
-        if key not in cache:
-            try:
-                text = await self._call_judge(build_judge_transcript(trace, self.config.judge_max_chars))
-                cache[key] = parse_judge_reply(text)
-            except Exception:  # noqa: BLE001 - scoring must not fail because a judge call did
-                cache[key] = None
-        return cache[key]
+        entry = cache.get(key)
+        if isinstance(entry, tuple):
+            return entry[0]
+        if entry is None or entry.get_loop() is not asyncio.get_running_loop():
+            entry = asyncio.ensure_future(self._judge_once(trace))
+            cache[key] = entry
+        result = await entry
+        cache[key] = (result,)
+        return result
 
     # Hosted aggregation averages metrics over all rollouts and a single NaN turns the mean into null
     # (that is what happened to `width_ratio`), so these never return NaN:

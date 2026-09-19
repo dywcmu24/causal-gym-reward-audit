@@ -183,7 +183,8 @@ def test_judge_bonus_is_gated_cached_and_never_fatal(without_intercept):
     assert len(calls) == 1 and "SUBMITTED ANSWER" in calls[0]
     assert asyncio.run(on.reward_r0(tr)) == base_good  # raw metric never includes the judge
 
-    # gate: a confidently wrong answer (< 0) gets no bonus; silence gets -0.5; neither calls the judge
+    # gate: a confidently wrong answer (< 0) gets no bonus; silence gets -0.5; the REWARD calls the judge for neither
+    # (the judge metrics still grade a wrong-but-submitted answer: whether the judge likes it is worth knowing)
     gate, calls = _judged_task(mod, reply='{"scores": [1,1,1,1,1]}', judge_weight=0.3)
     assert asyncio.run(gate.causal_reward(_Trace(wrong))) == -1.0
     assert asyncio.run(gate.causal_reward(_Trace(None))) == -0.5
@@ -195,3 +196,57 @@ def test_judge_bonus_is_gated_cached_and_never_fatal(without_intercept):
         tr = _Trace(good)
         assert asyncio.run(bad.causal_reward(tr)) == base_good
         assert asyncio.run(bad.judge_failed(tr)) == 1.0 and asyncio.run(bad.judge_scored(tr)) == 0.0
+
+
+@pytest.mark.parametrize("without_intercept", [False, True])
+def test_concurrent_metrics_share_one_judge_call(without_intercept):
+    """The hosted scorer gathers all metrics at once, then the rewards. 0.1.22's first draft made
+    three API calls per trace here; the sequential test above could not see it."""
+    from causal_gym.taskset import _truth
+
+    mod, plain = _load(without_intercept)
+    truth = _truth(plain._env_key, plain.data.task_id, plain.data.family, plain.data.n_rows, plain.data.difficulty)
+    good = {"estimate": truth, "ci_low": truth - 0.05, "ci_high": truth + 0.05}
+    ts = mod.CausalGymArmsTaskset(
+        mod.ArmsConfig(split="eval-v1", max_tasks=1, task=mod.ArmsTaskConfig(arm="r0", judge_weight=0.3))
+    )
+    task = next(iter(ts.load()))
+    calls = []
+
+    async def slow_judge(transcript):
+        calls.append(1)
+        first = len(calls) == 1  # decide BEFORE sleeping: both calls are in flight by the time either wakes
+        await asyncio.sleep(0.05)  # long enough for every concurrent caller to arrive first
+        return '{"scores": [1, 0, 1, 0, 1]}' if first else '{"scores": [0, 0, 0, 0, 0]}'
+
+    task._call_judge = slow_judge
+
+    async def score_like_the_host():
+        traces = [_Trace(good), _Trace(good)]  # two rollouts of one group share the Task instance
+        for k, tr in enumerate(traces):
+            tr.id = f"rollout-{k}"
+        metrics = await asyncio.gather(*[f(tr) for tr in traces for f in (task.judge_score, task.judge_scored, task.judge_failed)])
+        rewards = await asyncio.gather(*[task.causal_reward(tr) for tr in traces])
+        return metrics, rewards
+
+    metrics, rewards = asyncio.run(score_like_the_host())
+    assert len(calls) == 2, f"expected one judge call per trace, got {len(calls)}"
+    assert metrics[0:3] == [pytest.approx(0.6), 1.0, 0.0]  # rollout-0: consistent triple
+    assert metrics[3:6] == [0.0, 1.0, 0.0]                 # rollout-1: its own (all-zero) score
+    assert rewards[0] - rewards[1] == pytest.approx(0.3 * 0.6)
+
+
+def test_judge_deadline_is_total():
+    mod, _ = _load(False)
+    ts = mod.CausalGymArmsTaskset(
+        mod.ArmsConfig(split="eval-v1", max_tasks=1, task=mod.ArmsTaskConfig(arm="r0", judge_weight=0.3, judge_timeout_s=0.05))
+    )
+    task = next(iter(ts.load()))
+
+    async def hangs(transcript):
+        await asyncio.sleep(5)
+        return '{"scores": [1,1,1,1,1]}'
+
+    task._call_judge = hangs
+    tr = _Trace({"estimate": 0.0, "ci_low": -1.0, "ci_high": 1.0})
+    assert asyncio.run(task._judge(tr)) is None
