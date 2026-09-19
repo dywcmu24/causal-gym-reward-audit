@@ -13,8 +13,7 @@
     "max_turns": 40,
     "countdown_turns": -1,
     "reward_floor": -1.0,
-    "max_tool_output_chars": 100000000,
-    "image": "causal-gym-local:0.1"
+    "max_tool_output_chars": 100000000
    },
    "system_prompt": null,
    "split": "train",
@@ -25,7 +24,7 @@
     "null_detect"
    ],
    "difficulty": "mixed",
-   "image": "python:3.11-slim",
+   "image": "causal-gym-local:0.1",
    "difficulties": [
     "easy",
     "medium"
@@ -129,5 +128,5 @@
   "show_logs": false
  },
  "push": false,
- "output_dir": "outputs/turncap40"
+ "output_dir": "outputs/tc40"
 }
