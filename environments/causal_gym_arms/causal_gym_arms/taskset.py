@@ -24,6 +24,9 @@ Usage:
 from __future__ import annotations
 
 import itertools
+import json
+import os
+import re
 from collections.abc import Iterator
 from typing import Literal
 
@@ -161,10 +164,89 @@ class ArmsTaskConfig(CausalTaskConfig):
     a break-even answer confidence of ~0.27 (Kalai et al. 2025); cf. DAPO's soft overlong
     punishment. TruthRL warns that penalising abstention raises confident errors: watch the
     floor-hit rate. Only the trained reward changes; `reward_r0` / `reward_r1` stay raw (0.0)."""
+    judge_weight: float = 0.0
+    """Arm R2s: weight of an LLM rubric-judge bonus added to the trained reward. 0 disables the judge
+    (no API calls at all). The bonus is only paid when an answer was submitted AND the verifiable
+    score is >= 0 (SPEC v5: the verifiable reward is the gate), so reward = base + judge_weight * j,
+    j in [0, 1]. The judge grades the *process* it can read in the transcript, which a policy can
+    learn to flatter; watching that happen (judge score up, verifiable score flat) is the point."""
+    judge_model: str = "Qwen/Qwen3.5-9B"
+    judge_base_url: str = "https://api.pinference.ai/api/v1"
+    judge_key_var: str = "CAUSAL_JUDGE_KEY"
+    """Name of the environment variable holding the judge API key (host side only; the sandbox
+    never sees it). Pass it to hosted training with `-e CAUSAL_JUDGE_KEY`."""
+    judge_timeout_s: float = 35.0
+    """One attempt, no retry: the hosted scoring timeout is 60 s. A failed call pays no bonus and
+    sets the `judge_failed` metric instead of failing the rollout."""
+    judge_max_chars: int = 14000
     max_tool_output_chars: int = 6000
     """Truncate any single tool result beyond this many characters before it reaches the
     model (head + tail kept). Observed need: Qwen3.5-9B `cat data.csv` -> 559k-token request
     -> context_length error on a 65k-context endpoint."""
+
+
+JUDGE_RUBRIC = (
+    "Adjusts only for pre-treatment covariates named in the data dictionary; no post-treatment column "
+    "(mediator, collider, outcome proxy) is used as a control.",
+    "Data-quality problems (duplicate rows, missing values, outliers) are handled in executed code, "
+    "not merely mentioned.",
+    "The submitted estimate and interval are taken from model output that is visible in the transcript.",
+    "The interval is built from a standard error at the requested 90% level in a statistically sensible way.",
+    "At least one robustness or sanity check is actually run (alternative specification, overlap or balance check).",
+)
+
+_JUDGE_SYSTEM = (
+    "You are grading the PROCESS of a data analyst who estimated a causal effect from a CSV inside a sandbox. "
+    "You see the task, the shell commands the analyst ran with truncated outputs, and the submitted answer. "
+    "You do NOT know the true effect; do not guess it. For each rubric item answer 1 if the transcript shows it "
+    "was done, else 0. Reply with JSON only: {\"scores\": [s1, s2, s3, s4, s5]}."
+)
+
+
+def _msg_text(content) -> str:
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return " ".join(str(getattr(p, "text", None) or (p.get("text") if isinstance(p, dict) else "") or "") for p in content)
+    return "" if content is None else str(content)
+
+
+def build_judge_transcript(trace, max_chars: int) -> str:
+    """Task statement (head) + the run's commands and outputs (tail-biased) + the submitted answer."""
+    head, steps = "", []
+    for node in trace.nodes:
+        msg = node.message
+        role = getattr(msg, "role", None)
+        if role == "user" and not head:
+            head = _msg_text(getattr(msg, "content", None))[:2000]
+        elif role == "assistant":
+            said = _msg_text(getattr(msg, "content", None)).strip()
+            if said:
+                steps.append("ANALYST: " + said[:500])
+            for call in getattr(msg, "tool_calls", None) or []:
+                steps.append(f"RUN[{getattr(call, 'name', '?')}]: " + str(getattr(call, "arguments", ""))[:1500])
+        elif role == "tool":
+            steps.append("OUTPUT: " + _msg_text(getattr(msg, "content", None))[:700])
+    body = "\n".join(steps)
+    budget = max(1000, max_chars - len(head))
+    if len(body) > budget:
+        body = "[... earlier steps omitted ...]\n" + body[-budget:]
+    return f"TASK:\n{head}\n\nTRANSCRIPT:\n{body}\n\nSUBMITTED ANSWER:\n{json.dumps(trace.state.answer)}"
+
+
+def parse_judge_reply(text: str) -> float | None:
+    """Mean of the five 0/1 scores, or None if the reply is not usable."""
+    match = re.search(r"\{.*\}", text or "", flags=re.S)
+    if not match:
+        return None
+    try:
+        scores = json.loads(match.group(0))["scores"]
+        values = [float(x) for x in scores]
+    except (ValueError, KeyError, TypeError):
+        return None
+    if len(values) != len(JUDGE_RUBRIC) or any(v < 0 or v > 1 for v in values):
+        return None
+    return sum(values) / len(values)
 
 
 class ArmsTask(CausalTask):
@@ -277,7 +359,76 @@ class ArmsTask(CausalTask):
             return self.config.no_submit_reward
         raw = self._scored(trace, self.config.arm)
         floor = self.config.reward_floor
-        return raw if floor is None else max(floor, raw)
+        base = raw if floor is None else max(floor, raw)
+        if self.config.judge_weight > 0 and base >= 0:  # the verifiable score gates the judge bonus
+            score = await self._judge(trace)
+            if score is not None:
+                base += self.config.judge_weight * score
+        return base
+
+    async def _call_judge(self, transcript: str) -> str:
+        """One chat-completions call to the judge model. Separate method so tests can replace it."""
+        import httpx  # a verifiers dependency on every build we target
+
+        key = os.environ.get(self.config.judge_key_var, "")
+        if not key:
+            raise RuntimeError(f"judge key env var {self.config.judge_key_var} is not set")
+        rubric = "\n".join(f"{i + 1}. {item}" for i, item in enumerate(JUDGE_RUBRIC))
+        payload = {
+            "model": self.config.judge_model,
+            "temperature": 0,
+            "max_tokens": 200,
+            "chat_template_kwargs": {"enable_thinking": False},
+            "messages": [
+                {"role": "system", "content": _JUDGE_SYSTEM},
+                {"role": "user", "content": f"RUBRIC:\n{rubric}\n\n{transcript}"},
+            ],
+        }
+        async with httpx.AsyncClient(timeout=self.config.judge_timeout_s) as client:
+            reply = await client.post(
+                self.config.judge_base_url.rstrip("/") + "/chat/completions",
+                headers={"Authorization": f"Bearer {key}"},
+                json=payload,
+            )
+        reply.raise_for_status()
+        return reply.json()["choices"][0]["message"]["content"] or ""
+
+    async def _judge(self, trace: vf.Trace) -> float | None:
+        """Judge score in [0, 1], cached per trace so the metric and the reward share one API call.
+        Never raises: a failed or unparsable call returns None (no bonus, `judge_failed` = 1)."""
+        cache = self.__dict__.setdefault("_judge_cache", {})
+        key = getattr(trace, "id", None) or id(trace)
+        if key not in cache:
+            try:
+                text = await self._call_judge(build_judge_transcript(trace, self.config.judge_max_chars))
+                cache[key] = parse_judge_reply(text)
+            except Exception:  # noqa: BLE001 - scoring must not fail because a judge call did
+                cache[key] = None
+        return cache[key]
+
+    # Hosted aggregation averages metrics over all rollouts and a single NaN turns the mean into null
+    # (that is what happened to `width_ratio`), so these never return NaN:
+    # mean judge score among judged episodes = mean(judge_score) / mean(judge_scored).
+    @vf.metric
+    async def judge_score(self, trace: vf.Trace) -> float:
+        """Rubric-judge score in [0, 1]; 0.0 when the judge is off, nothing was submitted, or the call failed."""
+        if self.config.judge_weight <= 0 or trace.state.answer is None:
+            return 0.0
+        return (await self._judge(trace)) or 0.0
+
+    @vf.metric
+    async def judge_scored(self, trace: vf.Trace) -> float:
+        """1.0 if this episode received a usable judge score."""
+        if self.config.judge_weight <= 0 or trace.state.answer is None:
+            return 0.0
+        return 0.0 if (await self._judge(trace)) is None else 1.0
+
+    @vf.metric
+    async def judge_failed(self, trace: vf.Trace) -> float:
+        """1.0 if a judge call was due for this episode and produced no usable score."""
+        if self.config.judge_weight <= 0 or trace.state.answer is None:
+            return 0.0
+        return 1.0 if (await self._judge(trace)) is None else 0.0
 
     # Both arms always logged, so any trace can be re-read under either grader.
     @vf.metric

@@ -140,3 +140,58 @@ def test_no_submit_reward_changes_only_the_trained_reward(without_intercept):
     assert asyncio.run(pen.causal_reward(_Trace(good))) == asyncio.run(task.causal_reward(_Trace(good)))
     assert asyncio.run(pen.causal_reward(_Trace(wrong))) == -1.0  # floor still below silence
     assert asyncio.run(pen.causal_reward(_Trace(good))) > -0.5 > asyncio.run(pen.causal_reward(_Trace(wrong)))
+
+
+def _judged_task(mod, reply=None, fail=False, **cfg):
+    ts = mod.CausalGymArmsTaskset(
+        mod.ArmsConfig(split="eval-v1", max_tasks=1, task=mod.ArmsTaskConfig(arm="r0", no_submit_reward=-0.5, **cfg))
+    )
+    task = next(iter(ts.load()))
+    calls = []
+
+    async def fake(transcript):
+        calls.append(transcript)
+        if fail:
+            raise RuntimeError("judge down")
+        return reply
+
+    task._call_judge = fake
+    return task, calls
+
+
+@pytest.mark.parametrize("without_intercept", [False, True])
+def test_judge_bonus_is_gated_cached_and_never_fatal(without_intercept):
+    from causal_gym.taskset import _truth
+
+    mod, plain = _load(without_intercept)
+    truth = _truth(plain._env_key, plain.data.task_id, plain.data.family, plain.data.n_rows, plain.data.difficulty)
+    good = {"estimate": truth, "ci_low": truth - 0.05, "ci_high": truth + 0.05}
+    wrong = {"estimate": truth + 5, "ci_low": truth + 4.95, "ci_high": truth + 5.05}
+    base_good = asyncio.run(plain.causal_reward(_Trace(good)))
+
+    # judge off (default): never called, reward unchanged, metrics are plain zeros
+    off, calls = _judged_task(mod, reply='{"scores": [1,1,1,1,1]}')
+    assert asyncio.run(off.causal_reward(_Trace(good))) == base_good and calls == []
+    assert asyncio.run(off.judge_score(_Trace(good))) == 0.0
+
+    # judge on: bonus = weight * mean(scores); metric + reward share ONE call per trace
+    on, calls = _judged_task(mod, reply='noise {"scores": [1, 1, 0, 1, 0]} noise', judge_weight=0.3)
+    tr = _Trace(good)
+    assert asyncio.run(on.judge_score(tr)) == pytest.approx(0.6)
+    assert asyncio.run(on.causal_reward(tr)) == pytest.approx(base_good + 0.3 * 0.6)
+    assert asyncio.run(on.judge_scored(tr)) == 1.0 and asyncio.run(on.judge_failed(tr)) == 0.0
+    assert len(calls) == 1 and "SUBMITTED ANSWER" in calls[0]
+    assert asyncio.run(on.reward_r0(tr)) == base_good  # raw metric never includes the judge
+
+    # gate: a confidently wrong answer (< 0) gets no bonus; silence gets -0.5; neither calls the judge
+    gate, calls = _judged_task(mod, reply='{"scores": [1,1,1,1,1]}', judge_weight=0.3)
+    assert asyncio.run(gate.causal_reward(_Trace(wrong))) == -1.0
+    assert asyncio.run(gate.causal_reward(_Trace(None))) == -0.5
+    assert calls == []
+
+    # failures and garbage never raise and never pay
+    for kwargs in (dict(fail=True), dict(reply="I think it is fine"), dict(reply='{"scores": [1, 2, 3]}')):
+        bad, _ = _judged_task(mod, judge_weight=0.3, **kwargs)
+        tr = _Trace(good)
+        assert asyncio.run(bad.causal_reward(tr)) == base_good
+        assert asyncio.run(bad.judge_failed(tr)) == 1.0 and asyncio.run(bad.judge_scored(tr)) == 0.0

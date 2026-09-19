@@ -335,7 +335,7 @@ dev = [
 
 [[package]]
 name = "causal-gym-arms"
-version = "0.1.21"
+version = "0.1.22"
 source = { editable = "environments/causal_gym_arms" }
 dependencies = [
     { name = "numpy" },
