@@ -16,7 +16,7 @@ enable_thinking = false
 [[env]]
 name = "causal-gym-arms-r0"
 taskset = { id = "darcyw/causal-gym-arms", split = "train", difficulties = ["easy", "medium"], max_tasks = 320, task = { arm = "r0", max_turns = 20 } }
-harness = { id = "bash", env = { UV_EXCLUDE_NEWER = "2026-07-28T13:43:00Z" }, runtime = { type = "prime" } }
+harness = { id = "bash", env = { UV_EXCLUDE_NEWER = "2026-07-28T13:43:00Z", PYTHONPATH = "/usr/local/lib/python3.11/site-packages" }, runtime = { type = "prime" } }
 
 [eval]
 interval = 5
@@ -27,7 +27,7 @@ skip_first_step = true
 [[eval.env]]
 name = "causal-gym-arms-eval-v1"
 taskset = { id = "darcyw/causal-gym-arms", split = "eval-v1", max_tasks = 9, task = { arm = "r0", max_turns = 20 } }
-harness = { id = "bash", env = { UV_EXCLUDE_NEWER = "2026-07-28T13:43:00Z" }, runtime = { type = "prime" } }
+harness = { id = "bash", env = { UV_EXCLUDE_NEWER = "2026-07-28T13:43:00Z", PYTHONPATH = "/usr/local/lib/python3.11/site-packages" }, runtime = { type = "prime" } }
 
 # smoke6 (2026-09-19): no zero_advantage filter, 2 steps.
 # A smoke run tests the platform, so it must finish whether or not the model earns reward.
@@ -39,3 +39,8 @@ harness = { id = "bash", env = { UV_EXCLUDE_NEWER = "2026-07-28T13:43:00Z" }, ru
 # declares an unpinned "mcp" dependency for the bash harness program; since mcp 2.0.0 (2026-07-28 13:45 UTC)
 # uv installs 2.x in the sandbox while the tool server speaks 1.x, and `session.initialize()` hangs.
 # Newer verifiers pins "mcp>=1.24.0,<2"; this env var gives the old build the same result.
+# PYTHONPATH: the hosted verifiers build activates the harness program's own uv venv and leaks it to the
+# model's bash commands, so `python3` resolves to an interpreter without pandas/numpy (upstream installs them
+# into the system python). Newer verifiers fixed this (activate=False). Both interpreters are 3.11 in
+# python:3.11-slim, so exposing the system site-packages is enough. Rehearsed locally under 0.2.2.dev6:
+# 8/8 episodes hit "No module named pandas" without it, 0/4 with it (rewards 0, 0, 0.90, 0.91).

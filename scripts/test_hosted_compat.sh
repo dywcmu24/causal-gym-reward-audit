@@ -6,7 +6,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 HOSTED="${1:-0.2.2.dev6}"
-SITE=".hosted-site/$HOSTED"
+SITE="$PWD/.hosted-site/$HOSTED"  # absolute: child processes (tool servers) run in other directories
 if [ ! -d "$SITE/verifiers" ]; then
   uv pip install --python 3.12 --target "$SITE" "verifiers==$HOSTED" --no-deps --prerelease allow -q
 fi
