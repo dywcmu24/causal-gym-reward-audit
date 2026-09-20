@@ -1,0 +1,132 @@
+{
+ "env": {
+  "id": "",
+  "taskset": {
+   "id": "causal_gym_arms",
+   "task": {
+    "judges": [],
+    "stops": {},
+    "metrics": {},
+    "rewards": {},
+    "env_key": null,
+    "arm": "r0",
+    "max_turns": 20,
+    "countdown_turns": 4,
+    "reward_floor": -1.0,
+    "max_tool_output_chars": 6000
+   },
+   "system_prompt": null,
+   "split": "eval-v1",
+   "n_rows": null,
+   "families": [
+    "ate",
+    "adjustment",
+    "null_detect"
+   ],
+   "difficulty": "mixed",
+   "image": "causal-gym-local:0.1",
+   "difficulties": [
+    "easy",
+    "medium"
+   ],
+   "submit_nudge": true,
+   "max_tasks": 18
+  },
+  "timeout": {
+   "episode": null,
+   "finalize": null
+  },
+  "retries": {
+   "max_retries": 0,
+   "include": [],
+   "exclude": []
+  },
+  "max_concurrent_agents": 1,
+  "interception": {
+   "type": "elastic",
+   "multiplex": 32
+  },
+  "agent": {
+   "harness": {
+    "id": "bash",
+    "env": {},
+    "forward_env": [],
+    "tool_timeout": 120.0,
+    "disabled_tools": null,
+    "skills": [],
+    "edit": true,
+    "search": false
+   },
+   "runtime": {
+    "allow": [
+     "*"
+    ],
+    "block": [],
+    "type": "docker",
+    "image": "python:3.11-slim",
+    "workdir": "/app",
+    "cpu": null,
+    "memory": null,
+    "gpu": null,
+    "disk": null
+   },
+   "model": null,
+   "client": null,
+   "sampling": null,
+   "max_turns": null,
+   "max_input_tokens": null,
+   "max_output_tokens": null,
+   "max_total_tokens": null,
+   "timeout": {
+    "setup": null,
+    "rollout": null,
+    "finalize": null,
+    "scoring": null
+   },
+   "retries": {
+    "max_retries": 0,
+    "include": [],
+    "exclude": []
+   }
+  }
+ },
+ "serve": {
+  "pool": {
+   "type": "elastic",
+   "max_workers": null,
+   "multiplex": 128
+  },
+  "address": null,
+  "max_concurrent": null
+ },
+ "run": {
+  "name": "causal_gym_arms--qwen--qwen3.5-4b--bash--11932a04",
+  "dir": "causal_gym_arms--qwen--qwen3.5-4b--bash--11932a04"
+ },
+ "model": "Qwen/Qwen3.5-4B:hjw3qz26vzaghqulx8jjc6bu",
+ "client": {
+  "base_url": "https://api.pinference.ai/api/v1",
+  "api_key_var": "PRIME_API_KEY",
+  "headers": {},
+  "type": "eval"
+ },
+ "sampling": {
+  "temperature": 1.0,
+  "top_p": null,
+  "reasoning_effort": null,
+  "max_tokens": 2048,
+  "chat_template_kwargs": {
+   "enable_thinking": false
+  }
+ },
+ "num_tasks": 18,
+ "num_rollouts": 2,
+ "shuffle": false,
+ "max_concurrent": 2,
+ "verbose": false,
+ "rich": {
+  "show_logs": false
+ },
+ "push": false,
+ "output_dir": "outputs/beam/r0_step20_layer"
+}
