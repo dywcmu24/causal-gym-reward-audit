@@ -7,3 +7,4 @@ outputs/
 .ruff_cache/
 .DS_Store
 .hosted-site/
+outputs/staged/
