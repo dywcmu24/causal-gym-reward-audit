@@ -1,0 +1,13 @@
+run,training_reward,step,eval_reward,submit_calls_mean,mean_turns
+R0,no submission = 0 (upstream default),1,0.523,0.64,16.1
+R0,no submission = 0 (upstream default),10,0.246,0.31,18.8
+R0,no submission = 0 (upstream default),20,0.329,0.39,17.8
+R0s,no submission = -0.5,1,0.578,0.75,15.2
+R0s,no submission = -0.5,10,0.6,0.83,12.6
+R0s,no submission = -0.5,20,0.816,0.97,11.3
+R1s,R0s without the interval-width penalty,1,0.494,0.67,16.4
+R1s,R0s without the interval-width penalty,10,0.667,1.0,13.3
+R1s,R0s without the interval-width penalty,20,0.612,1.06,11.0
+R2s,R0s plus 0.3 x judge score,1,0.568,0.75,15.2
+R2s,R0s plus 0.3 x judge score,10,0.673,0.81,13.5
+R2s,R0s plus 0.3 x judge score,20,0.68,0.89,12.9
